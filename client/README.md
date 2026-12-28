@@ -1,6 +1,6 @@
 # 天线猫猫 #
 
-遥控 shell 层的网页。零依赖，一个 Node 服务托管静态页面，并把 `/api/*` 转发给 shell。
+遥控 shell 层的网页。零依赖，一个 Node 服务托管静态页面，并把 `/api/shell/*` 转发给 shell。
 
 ## 启动
 
@@ -39,7 +39,7 @@ node index.js
 
 ## 实现
 
-- `index.js`：静态文件服务 + `/api/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
+- `index.js`：静态文件服务 + `/api/shell/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
 - `public/`：原生 HTML/CSS/JS，无构建步骤
 - 页面不直接跨域请求 shell，也不需要改 shell 的 CORS
 - shell 接口与字段说明见 [docs/api.md](../docs/api.md)

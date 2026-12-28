@@ -20,7 +20,7 @@ function num(id) {
 }
 
 async function api(path, options) {
-  const res = await fetch('/api' + path, options);
+  const res = await fetch(path, options);
   const text = await res.text();
   let data;
   try { data = JSON.parse(text); } catch (e) { data = { error: text || 'HTTP ' + res.status }; }
@@ -168,7 +168,7 @@ async function refreshBackend() {
   $('backendUrl').textContent = url;
   $('backendUrl').title = url;
   try {
-    const data = await api('/backend/requests');
+    const data = await api('/api/backend/requests');
     const requests = data.requests || [];
     $('backendCount').textContent = requests.length + ' 条';
     const sig = JSON.stringify(requests);
@@ -183,13 +183,13 @@ async function refreshBackend() {
 }
 
 async function refreshState() {
-  const state = await api('/state');
+  const state = await api('/api/shell/state');
   renderState(state);
   setConn(true);
 }
 
 async function refreshRequests() {
-  const data = await api('/requests');
+  const data = await api('/api/shell/requests');
   renderRequests(data.requests || []);
 }
 
@@ -288,7 +288,7 @@ document.addEventListener('click', async (event) => {
 
   setBusy(btn, true);
   try {
-    const result = await api(spec.path, {
+    const result = await api('/api/shell' + spec.path, {
       method: spec.method || 'POST',
       headers: spec.body !== undefined ? { 'content-type': 'application/json' } : undefined,
       body: spec.body !== undefined ? JSON.stringify(spec.body) : undefined,
@@ -344,7 +344,7 @@ $('useBackend').addEventListener('click', () => {
 
 $('backendClear').addEventListener('click', async () => {
   try {
-    await api('/backend/requests', { method: 'DELETE' });
+    await api('/api/backend/requests', { method: 'DELETE' });
     await load(true);
   } catch (e) {
     notice(e.message, 'err');
@@ -357,7 +357,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function init() {
   try {
-    config = await api('/config');
+    config = await api('/api/config');
     $('shellUrl').textContent = config.shell;
     $('shellUrl').title = config.shell;
     $('baseUrl').placeholder = '可选，学校后端或仿真后端';

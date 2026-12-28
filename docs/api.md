@@ -229,17 +229,17 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 网页用这个地址显示当前连接目标。登录态区域的“填入仿真后端”按钮会把 `backend` 填进 `POST /token` 的 `baseUrl`。
 
-### /api/* 转发到 shell
+### /api/shell/* 转发到 shell
 
-请求 `http://127.0.0.1:18082/api/<路径>` 会去掉 `/api` 前缀，转发到 shell 的 `/<路径>`。例如：
+请求 `http://127.0.0.1:18082/api/shell/<路径>` 会去掉 `/api/shell` 前缀，转发到 shell 的 `/<路径>`。例如：
 
 ```text
-GET  /api/state    -> GET  http://127.0.0.1:18081/state
-POST /api/token    -> POST http://127.0.0.1:18081/token
-GET  /api/requests -> GET  http://127.0.0.1:18081/requests
+GET  /api/shell/state    -> GET  http://127.0.0.1:18081/state
+POST /api/shell/token    -> POST http://127.0.0.1:18081/token
+GET  /api/shell/requests -> GET  http://127.0.0.1:18081/requests
 ```
 
-### /api/backend/* 转发到 remote
+### /api/backend/* 转发到 backend
 
 请求 `http://127.0.0.1:18082/api/backend/<路径>` 会转发到后端的 `/_debug/<路径>`。例如：
 

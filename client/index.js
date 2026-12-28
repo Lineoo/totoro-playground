@@ -20,7 +20,7 @@ function usage() {
   --backend <url>   仿真后端地址，默认 http://127.0.0.1:18080
   --help            显示本帮助
 
-网页里的 /api/* 会去掉 /api 后转发到 shell。
+网页里的 /api/shell/* 会去掉 /api/shell 后转发到 shell。
 /api/backend/* 转发到仿真后端的 /_debug/*。`);
 }
 
@@ -115,9 +115,9 @@ function createServer(shell, backend) {
         return forward(req, res, backend + '/_debug' + pathname.slice('/api/backend'.length) + url.search, '仿真后端');
       }
 
-      if (!pathname.startsWith('/api/')) return send(res, 404, { error: '没有这个页面: ' + pathname });
+      if (!pathname.startsWith('/api/shell/')) return send(res, 404, { error: '没有这个页面: ' + pathname });
 
-      return forward(req, res, shell + pathname.slice(4) + url.search, 'shell');
+      return forward(req, res, shell + pathname.slice('/api/shell'.length) + url.search, 'shell');
     } catch (e) {
       const status = e && e.status || 500;
       console.error('失败:', e && e.message || e);
