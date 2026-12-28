@@ -1,0 +1,15 @@
+module.exports = {
+  window: {},
+  document: {},
+  location: {},
+  navigator: {},
+  localStorage: {},
+  history: {},
+  Caches: {},
+  screen: {},
+  alert() {},
+  confirm() {},
+  prompt() {},
+  XMLHttpRequest: function () {},
+  WebSocket: function () {},
+};
