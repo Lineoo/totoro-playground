@@ -16,6 +16,7 @@ API（JSON）:
   GET    /state                    读取手机当前状态
   GET    /requests                 最近的网络请求记录
   POST   /token                    { token, baseUrl?, schoolCode?, userInfo? }
+  POST   /logout                   退出登录
   POST   /location                 { latitude, longitude, accuracy?, speed?, altitude? }
   POST   /accelerometer            { x, y, z, timestamp? }
   POST   /gyroscope                { x, y, z, timestamp? }
@@ -94,6 +95,7 @@ function createServer(phone) {
       const body = (method === 'GET' || method === 'DELETE') ? {} : await readJson(req);
       let result;
       if (method === 'POST' && pathname === '/token') result = await phone.setToken(body);
+      else if (method === 'POST' && pathname === '/logout') result = phone.logout();
       else if (method === 'POST' && pathname === '/location') result = phone.setLocation(body);
       else if (method === 'POST' && pathname === '/accelerometer') result = phone.setSensor('accelerometer', body);
       else if (method === 'POST' && pathname === '/gyroscope') result = phone.setSensor('gyroscope', body);

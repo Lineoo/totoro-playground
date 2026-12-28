@@ -106,6 +106,9 @@ curl -X POST localhost:18081/run -H 'content-type: application/json' -d '{"runTy
 
 # 6. 结束并提交
 curl -X POST localhost:18081/run/stop
+
+# 退出登录（清空 token 和学生信息）
+curl -X POST localhost:18081/logout
 ```
 
 其他选项：

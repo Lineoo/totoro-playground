@@ -7,9 +7,7 @@ let lastBackend = '';
 let lastServices = '';
 let config = {};
 let loading = false;
-let noticeTimer = 0;
 const openKeys = new Set();
-const STEPS = ['登录', '设置', '跑步', '结算'];
 const TAB_NOTES = {
   simple: '简易操作面板尚未实现。',
   advanced: '高级操作面板尚未实现。',
@@ -17,6 +15,13 @@ const TAB_NOTES = {
 };
 let tab = 'home';
 let step = 0;
+let runTab = 'simple';
+let runActive = false;
+let runStopping = false;
+let webConnected = true;
+let shellConnected = false;
+let loggedIn = false;
+let shellSvc = null;
 let mapView = null;
 let mapMarker = null;
 let mapLoc = null;
@@ -32,7 +37,12 @@ function num(id) {
 }
 
 async function api(path, options) {
-  const res = await fetch(path, options);
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch (e) {
+    throw Object.assign(new Error(e && e.message || '网络错误'), { web: true });
+  }
   const text = await res.text();
   let data;
   try { data = JSON.parse(text); } catch (e) { data = { error: text || 'HTTP ' + res.status }; }
@@ -45,15 +55,17 @@ function notice(text, kind) {
   el.textContent = text;
   el.className = 'notice ' + (kind || 'ok');
   el.hidden = false;
-  clearTimeout(noticeTimer);
-  if (kind !== 'err') noticeTimer = setTimeout(() => { el.hidden = true; }, 4000);
 }
 
-function setConn(ok, detail) {
-  const dot = $('conn');
-  dot.className = 'dot ' + (ok ? 'ok' : 'bad');
-  $('connText').textContent = ok ? '已连接' : '无法连接 shell';
-  $('connText').title = detail || '';
+function renderStatus() {
+  const items = [];
+  if (!webConnected) items.push(['bad', 'Web UI 未连接']);
+  else if (!shellConnected) items.push(['bad', 'Shell 未连接']);
+  else {
+    items.push([loggedIn ? 'ok' : 'bad', loggedIn ? '已登录' : '未登录']);
+    if (runActive) items.push(['warn', '跑步中']);
+  }
+  $('statuses').innerHTML = items.map(([kind, text]) => `<span class="status-pill ${kind}">${esc(text)}</span>`).join('');
 }
 
 function fmtTime(ts) {
@@ -152,13 +164,20 @@ function loginStateHtml(state) {
 }
 
 function renderState(state) {
+  webConnected = true;
+  shellConnected = true;
+  loggedIn = !!(state.token || state.userInfo);
+  runActive = !!(state.run && state.run.active);
+  runStopping = !!(state.run && state.run.stopping);
   const sig = JSON.stringify(state);
-  if (sig === lastState) return;
-  lastState = sig;
-  $('status').innerHTML = stateHtml(state);
-  $('rawState').textContent = JSON.stringify(state, null, 2);
-  $('loginState').innerHTML = loginStateHtml(state);
-  setMapLocation(state.location || {});
+  if (sig !== lastState) {
+    lastState = sig;
+    $('status').innerHTML = stateHtml(state);
+    $('rawState').textContent = JSON.stringify(state, null, 2);
+    $('loginState').innerHTML = loginStateHtml(state);
+    setMapLocation(state.location || {});
+  }
+  updateControls();
 }
 
 function renderRequests(requests) {
@@ -225,6 +244,8 @@ function serviceHtml(key, s) {
 }
 
 function renderServices(services) {
+  shellSvc = services.shell || null;
+  updateStartStep();
   const sig = JSON.stringify(services);
   if (sig === lastServices) return;
   lastServices = sig;
@@ -239,8 +260,14 @@ function renderServices(services) {
 async function refreshServices() {
   try {
     const data = await api('/api/services');
+    webConnected = true;
     renderServices(data.services || {});
+    updateControls();
   } catch (e) {
+    if (e && e.web) webConnected = false;
+    shellSvc = null;
+    updateStartStep();
+    updateControls();
     lastServices = '';
     for (const key of ['shell', 'backend']) {
       const el = $('service-' + key);
@@ -250,14 +277,29 @@ async function refreshServices() {
 }
 
 async function refreshState() {
-  const state = await api('/api/shell/state');
-  renderState(state);
-  setConn(true);
+  try {
+    const state = await api('/api/shell/state');
+    renderState(state);
+  } catch (e) {
+    webConnected = !(e && e.web);
+    shellConnected = false;
+    loggedIn = false;
+    runActive = false;
+    runStopping = false;
+    $('loginState').innerHTML = `<span class="muted">${e && e.web ? 'Web UI 未连接' : 'Shell 未连接'}</span>`;
+    updateControls();
+  }
 }
 
 async function refreshRequests() {
-  const data = await api('/api/shell/requests');
-  renderRequests(data.requests || []);
+  try {
+    const data = await api('/api/shell/requests');
+    renderRequests(data.requests || []);
+  } catch (e) {
+    if (e && e.web) webConnected = false;
+    shellConnected = false;
+    updateControls();
+  }
 }
 
 async function load(force) {
@@ -267,7 +309,8 @@ async function load(force) {
   try {
     await Promise.all([refreshState(), refreshRequests(), refreshBackend(), refreshServices()]);
   } catch (e) {
-    setConn(false, e.message);
+    if (e && e.web) webConnected = false;
+    updateControls();
   } finally {
     loading = false;
   }
@@ -326,19 +369,55 @@ async function runAction(action) {
     return { path: '/camera', body: { base64: await readBase64(file) }, done: '照片已设置' };
   }
   if (action === 'clearCamera') return { path: '/camera', method: 'DELETE', done: '照片已清空' };
-  if (action === 'run') {
+  if (action === 'run' || action === 'startRun') {
+    if (action === 'startRun' && runActive) return { step: 3 };
     const body = {
       runType: Number($('runType').value),
       faceChecks: $('faceChecks').checked,
       offsiteGuard: $('offsiteGuard').checked,
     };
-    return { path: '/run', body, done: '跑步已开始' };
+    return { path: '/run', body, done: '跑步已开始', ...(action === 'startRun' ? { step: 3 } : {}) };
   }
   if (action === 'stopRun') {
     if (!confirm('结束跑步并提交成绩？')) return null;
     return { path: '/run/stop', done: '已结束并提交' };
   }
+  if (action === 'logout') return { path: '/logout', done: '已退出登录' };
   throw new Error('未知操作: ' + action);
+}
+
+function updateControls() {
+  $('startRunBtn').textContent = runActive ? '继续跑步' : '开始跑步';
+  $('startRunBtn').disabled = !shellConnected || !loggedIn;
+  $('runStopBtn').disabled = !runActive || runStopping;
+  $('runStopBtn').hidden = runTab === 'auto';
+  $('loginBtn').hidden = loggedIn;
+  $('loginBtn').disabled = !shellConnected;
+  $('logoutBtn').hidden = !loggedIn;
+  $('logoutBtn').disabled = !shellConnected || runActive;
+  for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'useBackend']) $(id).disabled = loggedIn;
+  renderStatus();
+}
+
+function updateStartStep() {
+  const btn = $('stepShellBtn');
+  const s = shellSvc;
+  if (!s) {
+    btn.textContent = '启动';
+    btn.disabled = true;
+    $('stepShellState').innerHTML = '<span class="muted">读取中...</span>';
+    return;
+  }
+  const running = s.running;
+  btn.textContent = running ? '停止' : '启动';
+  btn.dataset.op = running ? 'stop' : 'start';
+  if (running) delete btn.dataset.gotoStep;
+  else btn.dataset.gotoStep = '1';
+  btn.disabled = running ? !s.owned : !s.local;
+  const state = running
+    ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
+    : badge('未运行', 'muted');
+  $('stepShellState').innerHTML = state + (s.pid ? ' <span class="muted">PID ' + esc(s.pid) + '</span>' : '') + ' ' + mono(s.url);
 }
 
 function updateMapInfo() {
@@ -411,7 +490,7 @@ function showTab(name) {
 }
 
 function showStep(index) {
-  step = Math.max(0, Math.min(STEPS.length - 1, index));
+  step = Math.max(0, Math.min(4, index));
   for (const section of document.querySelectorAll('#page-home .step')) {
     section.hidden = Number(section.dataset.step) !== step;
   }
@@ -420,9 +499,11 @@ function showStep(index) {
     btn.classList.toggle('active', i === step);
     btn.classList.toggle('done', i < step);
   }
-  $('prevStep').disabled = step === 0;
-  $('nextStep').textContent = step === STEPS.length - 1 ? '重新开始' : '下一步';
-  if (step === 2) requestAnimationFrame(ensureMap);
+  if (step === 2 || step === 3) {
+    const slot = document.querySelector(`.map-slot[data-map-slot="${step}"]`);
+    if (slot && $('mapWrap').parentElement !== slot) slot.appendChild($('mapWrap'));
+    requestAnimationFrame(ensureMap);
+  }
 }
 
 document.addEventListener('click', async (event) => {
@@ -436,6 +517,10 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (!spec) return;
+  if (!spec.path) {
+    if (spec.step !== undefined) showStep(spec.step);
+    return;
+  }
 
   setBusy(btn, true);
   try {
@@ -445,31 +530,38 @@ document.addEventListener('click', async (event) => {
       body: spec.body !== undefined ? JSON.stringify(spec.body) : undefined,
     });
     renderState(result);
-    setConn(true);
     notice(spec.done, 'ok');
+    if (spec.step !== undefined) showStep(spec.step);
+    else if (btn.dataset.gotoStep !== undefined) showStep(Number(btn.dataset.gotoStep));
     await load(true);
   } catch (e) {
     notice(e.message, 'err');
-    setConn(false, e.message);
+    if (e && e.web) {
+      webConnected = false;
+      updateControls();
+    }
   } finally {
     setBusy(btn, false);
+    updateControls();
   }
 });
 
 document.addEventListener('click', async (event) => {
   const btn = event.target.closest('[data-op][data-service]');
   if (!btn || btn.disabled) return;
-  const { op, service } = btn.dataset;
+  const { op, service, gotoStep } = btn.dataset;
   btn.disabled = true;
   try {
     await api(`/api/services/${service}/${op}`, { method: 'POST' });
     notice((op === 'start' ? '已启动 ' : '已停止 ') + service, 'ok');
     await load(true);
+    if (gotoStep) showStep(Number(gotoStep));
   } catch (e) {
     notice(e.message, 'err');
     await refreshServices();
   } finally {
     btn.disabled = false;
+    updateStartStep();
   }
 });
 
@@ -508,14 +600,13 @@ $('stepper').addEventListener('click', (event) => {
   if (btn) showStep(Number(btn.dataset.step));
 });
 
-$('prevStep').addEventListener('click', () => showStep(step - 1));
-$('nextStep').addEventListener('click', () => showStep(step === STEPS.length - 1 ? 0 : step + 1));
-
 $('runTabs').addEventListener('click', (event) => {
   const btn = event.target.closest('.sub-tab');
   if (!btn) return;
   for (const b of document.querySelectorAll('#runTabs .sub-tab')) b.classList.toggle('active', b === btn);
-  $('runTabBody').innerHTML = `<p class="muted">${esc(TAB_NOTES[btn.dataset.runTab])}</p>`;
+  runTab = btn.dataset.runTab;
+  $('runTabBody').innerHTML = `<p class="muted">${esc(TAB_NOTES[runTab])}</p>`;
+  updateControls();
 });
 
 $('autoRefresh').addEventListener('change', () => {
@@ -546,8 +637,6 @@ document.addEventListener('visibilitychange', () => {
 async function init() {
   try {
     config = await api('/api/config');
-    $('shellUrl').textContent = config.shell;
-    $('shellUrl').title = config.shell;
     $('baseUrl').placeholder = '可选，学校后端或仿真后端';
   } catch (e) {}
   showTab('home');

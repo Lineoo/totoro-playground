@@ -219,6 +219,14 @@ class Phone {
     return this.snapshot();
   }
 
+  logout() {
+    if (this.running) throw error('正在跑步，不能退出登录', 409);
+    const storage = this.runtime.storage;
+    for (const key of ['token', 'userInfo', 'schoolBaseUrl', 'schoolCodeBase', 'schoolNameBase']) storage.delete(key);
+    this.page = null;
+    return this.snapshot();
+  }
+
   setLocation(input) {
     const o = input || {};
     const latitude = Number(o.latitude);
