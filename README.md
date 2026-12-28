@@ -6,7 +6,7 @@
 totoro-playground/
 - shell/            # 环境模拟
   - README.md
-- remote/           # 后端仿真
+- backend/          # 后端仿真
   - README.md
 - client/           # 遥控界面
   - README.md
@@ -35,7 +35,7 @@ totoro-playground/
 
 模拟了一个真实的手机微信环境，利用 API 修改手机状态。
 
-## 后端仿真：充能面包 remote
+## 后端仿真：充能面包 backend
 
 接收请求并返回固定的模拟响应，调试 API 可读取收到的数据。
 

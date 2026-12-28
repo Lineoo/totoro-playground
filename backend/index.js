@@ -89,7 +89,7 @@ function answer(pathname, origin) {
   if (pathname === '/wxxcx/platform/recrecord/sunRunExercisesDetail') return { status: '00', code: 0 };
   if (pathname === '/wxxcx/platform/serverlist/getAppFrontPage') return { code: 0, obj: {} };
   if (pathname === '/wxxcx/sunrun/getSunrunPaperList') return { status: '00', body: [task()] };
-  return { status: '00', code: 0, msg: 'remote: ' + pathname };
+  return { status: '00', code: 0, msg: 'backend: ' + pathname };
 }
 
 function createServer(opts) {
@@ -117,7 +117,7 @@ function createServer(opts) {
       return reply(res, answer(url.pathname, originOf(req)), 200);
     } catch (e) {
       const status = e && e.status || 500;
-      console.error('remote 失败:', e && e.message || e);
+      console.error('backend 失败:', e && e.message || e);
       return reply(res, { error: String(e && e.message || e) }, status);
     }
   });
@@ -163,7 +163,7 @@ if (require.main === module) {
     } else {
       const server = createServer({ log: opts.log });
       server.listen(opts.port, opts.host, () => {
-        console.log('remote server on http://' + opts.host + ':' + opts.port);
+        console.log('backend server on http://' + opts.host + ':' + opts.port);
         console.log('调试数据: GET http://' + opts.host + ':' + opts.port + '/_debug/requests');
       });
       process.on('SIGINT', () => server.close(() => process.exit(130)));

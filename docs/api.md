@@ -1,15 +1,13 @@
 # API 目录 #
 
-## shell
+## 环境模拟：咱聊贝壳 shell
 
 shell 默认监听 `http://127.0.0.1:18081`。
 
 - 成功：`200`，写操作返回最新手机状态（同 `GET /state`）
 - 失败：`{ "error": "..." }`，状态码 `400` 参数或状态错误、`404` 没有该接口、`409` 已经在跑步、`502` 上游请求失败
 
-### 读取
-
-#### GET /state
+### GET /state
 
 返回当前手机状态。
 
@@ -44,7 +42,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `finished` | boolean | 是否已结束 |
 | `stopping` | boolean | 是否正在结束或提交 |
 
-#### GET /requests
+### GET /requests
 
 返回 shell 发出的网络请求记录，按发生顺序排列，最多 500 条。
 
@@ -54,9 +52,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 
 失败请求没有 `status`，改为 `error` 字符串。`at` 是毫秒时间戳。
 
-### 操作
-
-#### POST /token
+### POST /token
 
 设置 token，拉取学生信息并写入模拟存储。
 
@@ -69,7 +65,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 
 token 失效或学校后端不对会在这里报错。
 
-#### POST /location
+### POST /location
 
 设置 GPS，并触发页面已注册的定位回调。
 
@@ -81,7 +77,7 @@ token 失效或学校后端不对会在这里报错。
 | `speed` | number | 否 | 默认 0 |
 | `altitude` | number | 否 | 默认 0 |
 
-#### POST /accelerometer、POST /gyroscope
+### POST /accelerometer、POST /gyroscope
 
 设置传感器数据，并触发对应回调。
 
@@ -92,7 +88,7 @@ token 失效或学校后端不对会在这里报错。
 | `z` | number | 是 | |
 | `timestamp` | number | 否 | |
 
-#### POST /camera
+### POST /camera
 
 设置下一次拍照返回的照片，`base64` 和 `path` 至少给一个。
 
@@ -101,11 +97,11 @@ token 失效或学校后端不对会在这里报错。
 | `base64` | string | 否 | 照片 base64，不带 data URL 前缀 |
 | `path` | string | 否 | 本机照片路径，由 shell 读取 |
 
-#### DELETE /camera
+### DELETE /camera
 
 清空照片。
 
-#### POST /run
+### POST /run
 
 开始跑步。需要先设置 token 和学生信息。
 
@@ -117,11 +113,11 @@ token 失效或学校后端不对会在这里报错。
 
 成功返回开始后的状态；已经在跑步返回 `409`。会等待任务和路线加载，拿不到路线或未能进入跑步状态时返回 `502`。
 
-#### POST /run/stop
+### POST /run/stop
 
 结束当前跑步并提交成绩，不需要请求体。返回最新状态，结果见 `submission.main` 和 `submission.detail`。
 
-### shell 直接调用示例
+### *调用示例*
 
 ```sh
 B=http://127.0.0.1:18081
@@ -136,19 +132,30 @@ curl $B/state
 curl $B/requests
 ```
 
----
-
-## 二、后端仿真
+## 后端仿真：充能面包 backend
 
 后端仿真默认监听 `http://127.0.0.1:18080`。它不限制请求路径和方法，会记录收到的请求，并根据路径返回固定模拟响应。
 
-### 接收请求
+### /* 任意请求
 
 - 除调试 API 外，任意方法、任意路径都可以接收，不要求请求是 JSON。
 - 请求体上限 20MB，超过返回 `413`。
 - 请求记录保存在内存里，最多 500 条，满了丢弃最早的一条。
 - `content-type` 含 `json` 且能解析时，请求体记录为对象；其他情况记录为字符串，没有请求体时为 `null`。
 - 只记录业务请求，不记录调试 API 的访问。
+
+当前只为跑通一次阳光跑返回最少数据：
+
+- 学校列表、token 登录、首页数据
+- 任务和路线、开跑 `getRunBegin`
+- 人脸配置检查、摄像头配置
+- 主成绩 `sunRunExercises` 和轨迹详情 `sunRunExercisesDetail`
+
+学生信息、任务路线、`scantronId` 都是固定值。未列出的路径统一返回：
+
+```json
+{ "status": "00", "code": 0, "msg": "remote: <路径>" }
+```
 
 ### GET /_debug/requests
 
@@ -184,22 +191,7 @@ curl $B/requests
 
 清空记录，返回 `{ "requests": [] }`。其他方法返回 `405`。
 
-### 模拟响应
-
-当前只为跑通一次阳光跑返回最少数据：
-
-- 学校列表、token 登录、首页数据
-- 任务和路线、开跑 `getRunBegin`
-- 人脸配置检查、摄像头配置
-- 主成绩 `sunRunExercises` 和轨迹详情 `sunRunExercisesDetail`
-
-学生信息、任务路线、`scantronId` 都是固定值。未列出的路径统一返回：
-
-```json
-{ "status": "00", "code": 0, "msg": "remote: <路径>" }
-```
-
-### 调试 API 示例
+### *调用示例*
 
 ```sh
 R=http://127.0.0.1:18080
@@ -208,9 +200,7 @@ curl $R/_debug/requests
 curl -X DELETE $R/_debug/requests
 ```
 
----
-
-## 三、client
+## 遥控界面：天线猫猫 client
 
 client 默认监听 `http://127.0.0.1:18082`。它托管网页，并转发接口。
 
@@ -220,6 +210,14 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 ```
 
 `--shell` 是 shell 地址，`--backend` 是后端仿真地址，默认都是本机对应端口。
+
+- `502`：连接 shell 或后端仿真失败，错误信息里带有目标地址
+- `404`：网页路径不存在
+- `405`、`413` 等：由被代理服务返回，client 原样转发
+
+### 静态文件
+
+`GET /`、`/index.html`、`/app.js`、`/style.css` 返回网页资源。
 
 ### GET /api/config
 
@@ -241,9 +239,7 @@ POST /api/token    -> POST http://127.0.0.1:18081/token
 GET  /api/requests -> GET  http://127.0.0.1:18081/requests
 ```
 
-`/api/backend/*` 不走这条规则，见下一节。
-
-### /api/backend/* 转发到后端仿真
+### /api/backend/* 转发到 remote
 
 请求 `http://127.0.0.1:18082/api/backend/<路径>` 会转发到后端的 `/_debug/<路径>`。例如：
 
@@ -254,19 +250,7 @@ DELETE /api/backend/requests -> DELETE http://127.0.0.1:18080/_debug/requests
 
 页面“仿真后端”面板读取的就是这条接口。
 
-### 网页静态文件
-
-`GET /`、`/index.html`、`/app.js`、`/style.css` 返回网页资源。其他不是 `/api/` 开头的路径返回 `404`。
-
-### 错误
-
-- `502`：连接 shell 或后端仿真失败，错误信息里带有目标地址
-- `404`：网页路径不存在
-- `405`、`413` 等：由被代理服务返回，client 原样转发
-
----
-
-## 最简联调流程
+# 联调流程 #
 
 启动三个服务：
 

@@ -54,7 +54,7 @@ node --check index.js && node --check public/app.js
 联调时用后端仿真：
 
 ```sh
-cd remote && node index.js                                    # 终端 1
+cd backend && node index.js                                    # 终端 1
 cd shell && node index.js --base-url http://127.0.0.1:18080  # 终端 2
 cd client && node index.js                                    # 终端 3
 ```

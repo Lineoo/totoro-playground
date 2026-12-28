@@ -5,7 +5,7 @@
 ## 启动
 
 ```sh
-cd remote
+cd backend
 node index.js
 ```
 
