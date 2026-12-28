@@ -1,0 +1,65 @@
+{
+  "student": {
+    "snCode": "mockStu001",
+    "studentName": "测试学生",
+    "schoolCode": "99999",
+    "schoolCampusCode": "1",
+    "schoolName": "测试路大学"
+  },
+  "task": {
+    "id": "task-mock",
+    "paperId": "task-mock",
+    "taskId": "task-mock",
+    "name": "测试任务",
+    "mileage": 0.05,
+    "minTime": 10,
+    "maxTime": 600,
+    "startDate": "2020-01-01",
+    "endDate": "2099-12-31",
+    "runTimeRuleList": [ ],
+    "offsetRange": 100,
+    "faceFlag": "0",
+    "fitDegree": 0.6,
+    "runPointList": [
+      {
+        "taskId": "task-mock",
+        "pointId": "route-mock-1",
+        "pointName": "测试路线 A",
+        "latitude": 31.941162,
+        "longitude": 118.784128,
+        "allCount": 0,
+        "pointList": [
+          { "latitude": 31.941162, "longitude": 118.784128 },
+          { "latitude": 31.939514, "longitude": 118.782971 },
+          { "latitude": 31.937053, "longitude": 118.784161 },
+          { "latitude": 31.936324, "longitude": 118.784515 },
+          { "latitude": 31.936816, "longitude": 118.786779 },
+          { "latitude": 31.937954, "longitude": 118.786510 },
+          { "latitude": 31.940116, "longitude": 118.785840 },
+          { "latitude": 31.941049, "longitude": 118.785244 },
+          { "latitude": 31.941222, "longitude": 118.784439 }
+        ]
+      },
+      {
+        "taskId": "task-mock",
+        "pointId": "route-mock-2",
+        "pointName": "测试路线 B",
+        "latitude": 31.941544,
+        "longitude": 118.782203,
+        "allCount": 0,
+        "pointList": [
+          { "latitude": 31.941544, "longitude": 118.782203 },
+          { "latitude": 31.941728, "longitude": 118.781949 },
+          { "latitude": 31.941600, "longitude": 118.781568 },
+          { "latitude": 31.941154, "longitude": 118.781509 },
+          { "latitude": 31.940940, "longitude": 118.781606 },
+          { "latitude": 31.940804, "longitude": 118.781649 },
+          { "latitude": 31.940558, "longitude": 118.781724 },
+          { "latitude": 31.940403, "longitude": 118.782051 },
+          { "latitude": 31.940585, "longitude": 118.782443 },
+          { "latitude": 31.940822, "longitude": 118.782427 }
+        ]
+      }
+    ]
+  }
+}

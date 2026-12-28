@@ -4,31 +4,14 @@ const http = require('http');
 const MAX_REQUESTS = 500;
 const MAX_BODY = 20 * 1024 * 1024;
 
-const STUDENT = {
-  snCode: 'mock001', studentName: 'Mock 学生',
-  schoolCode: '99999', schoolCampusCode: '1', schoolName: 'Mock 大学',
-};
-const TASK_ID = 'task-mock';
-const ROUTE_ID = 'route-mock';
-const TASK_MILEAGE = 0.05;
-const TASK_FIT_DEGREE = 0.6;
-const TASK_MAX_TIME = 600;
-const ROUTE_POINTS = [];
-for (let i = 0; i <= 10; i++) ROUTE_POINTS.push({ latitude: 32.0 + i * 0.00005, longitude: 118.0 });
-
-function task() {
-  return {
-    id: TASK_ID, paperId: TASK_ID, taskId: TASK_ID, name: 'Mock 测试任务',
-    mileage: TASK_MILEAGE, minTime: 10, maxTime: TASK_MAX_TIME,
-    startDate: '2020-01-01', endDate: '2099-12-31', runTimeRuleList: [],
-    offsetRange: 100, faceFlag: '0', fitDegree: TASK_FIT_DEGREE,
-    runPointList: [{
-      taskId: TASK_ID, pointId: ROUTE_ID, pointName: 'Mock 路线',
-      latitude: ROUTE_POINTS[0].latitude, longitude: ROUTE_POINTS[0].longitude,
-      allCount: 0, pointList: ROUTE_POINTS,
-    }],
-  };
-}
+const DATA = require('./data.json');
+const STUDENT = DATA.student;
+const TASK = DATA.task;
+const TASK_ID = TASK.id;
+const ROUTE_ID = TASK.runPointList[0].pointId;
+const TASK_MILEAGE = TASK.mileage;
+const TASK_FIT_DEGREE = TASK.fitDegree;
+const TASK_MAX_TIME = TASK.maxTime;
 
 function reply(res, body, status) {
   const text = JSON.stringify(body);
@@ -126,7 +109,7 @@ function submitDetail(state, req, body) {
 
 function stateSnapshot(state) {
   const sessions = Array.from(state.sessions.values());
-  const current = task();
+  const current = TASK;
   const route = current.runPointList[0];
   return {
     student: STUDENT,
@@ -177,7 +160,7 @@ function answer(pathname, origin, req, body, state) {
   if (pathname === '/wxxcx/endurance/getHomeSummary') {
     return { status: '00', code: 0, body: { enduranceRunEnable: '1', freeRunOff: '0', academicYearCode: '2026-2027', yearBest: null } };
   }
-  if (pathname === '/wxxcx/sunrun/getSunrunPaper') return { status: '00', code: 0, getSunrunPaperResponseList: [task()] };
+  if (pathname === '/wxxcx/sunrun/getSunrunPaper') return { status: '00', code: 0, getSunrunPaperResponseList: [TASK] };
   if (pathname === '/wxxcx/platform/camera/getCameraConfig') return { status: '00', body: { flag: false, allCount: 0 }, data: [] };
   if (pathname === '/wxxcx/platform/camera/getCameraPolling') return { status: '00', code: 0, body: { isPoint: true } };
   if (pathname === '/wxxcx/platform/sunrunFace/selectSunRunRandomConfiguration') {
@@ -222,7 +205,7 @@ function answer(pathname, origin, req, body, state) {
     return {
       status: '00', code: 0,
       body: {
-        paperName: task().name,
+        paperName: TASK.name,
         score: {
           requiredPoints: 0,
           alreadyPoints: session && session.main ? 1 : 0,
@@ -246,7 +229,7 @@ function answer(pathname, origin, req, body, state) {
   if (pathname === '/wxxcx/sunrun/getSunRunFirstConfiguration') {
     return { status: '00', code: 0, obj: { studentNameLoginType: 1 } };
   }
-  if (pathname === '/wxxcx/sunrun/getSunrunPaperList') return { status: '00', code: 0, body: [task()] };
+  if (pathname === '/wxxcx/sunrun/getSunrunPaperList') return { status: '00', code: 0, body: [TASK] };
   if (pathname === '/wxxcx/sunrun/getSunrunArch' || pathname === '/wxxcx/sunrun/selectSunRunDayScantronList') {
     return { status: '00', code: 0, body: [] };
   }

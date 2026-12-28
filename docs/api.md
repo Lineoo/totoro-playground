@@ -103,6 +103,32 @@ token 失效或学校后端不对会在这里报错。
 | `speed` | number | 否 | 默认 0 |
 | `altitude` | number | 否 | 默认 0 |
 
+### GET `/route`
+
+加载原始跑步页的任务和路线（不开跑），按当前 GPS 选择最近的路线。每次调用都会重新加载路线页。可选查询参数 `runType`：默认 `0` 阳光跑任务，可选 `2` 自由跑、`3` 自助耐力跑。
+
+成功返回：
+
+```json
+{
+  "runType": 0,
+  "task": { "id": "task-mock", "name": "Mock 测试任务", "mileage": 0.05, "fitDegree": 0.6 },
+  "lineDefaultIndex": 0,
+  "taskDefaultIndex": 0,
+  "routes": [
+    {
+      "id": "route-mock",
+      "name": "Mock 路线",
+      "taskId": "task-mock",
+      "allCount": 0,
+      "points": [[32, 118], [32.00005, 118]]
+    }
+  ]
+}
+```
+
+`lineDefaultIndex` 是当前选中的路线下标。未登录返回 `400`，正在跑步返回 `409`，没有可用路线或任务返回 `502`。
+
 ### POST `/accelerometer` `/gyroscope`
 
 设置传感器数据，并触发对应回调。
@@ -155,12 +181,7 @@ token 失效或学校后端不对会在这里报错。
 
 除调试 API 外，接口接受任意方法，通常使用 `POST` 和 JSON 请求体。多数响应同时带 `status` 和 `code`，成功时为 `status: "00"`、`code: 0`。只有成绩提交接口校验 token；token 可来自 `Authorization: Bearer <token>` 或请求体 `token`。
 
-**固定数据**
-
-- 学生：`mock001` / `Mock 学生` / `Mock 大学`，学校代码 `99999`，校区代码 `1`
-- 任务：`task-mock`，名称 `Mock 测试任务`，里程 0.05 km，日期 2020-01-01 至 2099-12-31，无时段限制，`fitDegree` 为 0.6
-- 路线：`route-mock`，名称 `Mock 路线`，11 个轨迹点
-- 会话：`getRunBegin` 每次生成 `mock-scantron-<n>`；重启或 `DELETE /_debug/state` 后序号回到 1
+所有固定数据定义在 `backend/data.json`
 
 ### POST `/wxapi/platform/active/getSunRunSchoolList`
 

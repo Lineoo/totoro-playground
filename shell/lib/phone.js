@@ -295,38 +295,8 @@ class Phone {
 
     this.running = true;
     try {
-      if (this.page) {
-        try { if (typeof this.page.onUnload === 'function') this.page.onUnload(); } catch (e) { this.logger.error('onUnload 异常:', e); }
-      }
-      this.runtime.wx.offLocationChange();
-      this.runtime.wx.offLocationChangeError();
-      this.runtime.wx.offAccelerometerChange();
-      this.runtime.wx.offGyroscopeChange();
-      global.__capturedPage = undefined;
-      new Loader(APP_SERVICE).require('pages/run/index.js');
-      if (!global.__capturedPage) throw error('没有捕获到 pages/run/index.js 的 Page 配置', 500);
-      const page = createPage(global.__capturedPage);
-      this.page = page;
-
-      page.onLoad({ runType });
-      if (typeof page.onShow === 'function') page.onShow();
-      if (typeof page.onReady === 'function') page.onReady();
-
-      this.logger.info('等待任务和路线加载...');
-      let ready = false;
-      let freeDetected = false;
-      const waitStart = Date.now();
-      while (Date.now() - waitStart < 20000) {
-        if (page._lineLoadDone && Array.isArray(page.data.columnsLine) && page.data.columnsLine.length > 0) { ready = true; break; }
-        if (Number(page.data.runType) === 2 && this.runtime.pending() === 0 && Date.now() - waitStart > 2000) { freeDetected = true; break; }
-        await sleep(200);
-      }
-      await waitIdle(this.runtime, 300, 8000);
-      const freeRun = freeDetected || Number(page.data.runType) === 2;
-      if (!ready && !freeRun) {
-        const routeCount = Array.isArray(page.data.columnsLine) ? page.data.columnsLine.length : 0;
-        throw error('没有拿到可用路线/任务（columnsLine 数量=' + routeCount + '）', 502);
-      }
+      const page = await this.preparePage(runType);
+      await this.waitForRoute(page);
 
       if (!o.faceChecks) applyFaceBypass(page);
       if (o.offsiteGuard === false) applyOffsiteBypass(page);
@@ -346,6 +316,84 @@ class Phone {
       this.running = false;
       throw e;
     }
+  }
+
+  async preparePage(runType) {
+    if (this.page) {
+      try { if (typeof this.page.onUnload === 'function') this.page.onUnload(); } catch (e) { this.logger.error('onUnload 异常:', e); }
+    }
+    this.runtime.wx.offLocationChange();
+    this.runtime.wx.offLocationChangeError();
+    this.runtime.wx.offAccelerometerChange();
+    this.runtime.wx.offGyroscopeChange();
+    global.__capturedPage = undefined;
+    new Loader(APP_SERVICE).require('pages/run/index.js');
+    if (!global.__capturedPage) throw error('没有捕获到 pages/run/index.js 的 Page 配置', 500);
+    const page = createPage(global.__capturedPage);
+    this.page = page;
+
+    page.onLoad({ runType });
+    if (typeof page.onShow === 'function') page.onShow();
+    if (typeof page.onReady === 'function') page.onReady();
+    return page;
+  }
+
+  async waitForRoute(page) {
+    this.logger.info('等待任务和路线加载...');
+    let ready = false;
+    let freeDetected = false;
+    const waitStart = Date.now();
+    while (Date.now() - waitStart < 20000) {
+      if (page._lineLoadDone && Array.isArray(page.data.columnsLine) && page.data.columnsLine.length > 0) { ready = true; break; }
+      if (Number(page.data.runType) === 2 && this.runtime.pending() === 0 && Date.now() - waitStart > 2000) { freeDetected = true; break; }
+      await sleep(200);
+    }
+    await waitIdle(this.runtime, 300, 8000);
+    const freeRun = freeDetected || Number(page.data.runType) === 2;
+    if (!ready && !freeRun) {
+      const routeCount = Array.isArray(page.data.columnsLine) ? page.data.columnsLine.length : 0;
+      throw error('没有拿到可用路线/任务（columnsLine 数量=' + routeCount + '）', 502);
+    }
+  }
+
+  async loadRoute(input) {
+    if (this.running) throw error('正在跑步，不能加载路线', 409);
+    const o = input || {};
+    const runType = o.runType === undefined || o.runType === null || o.runType === '' ? 0 : Number(o.runType);
+    if (![0, 2, 3].includes(runType)) throw error('runType 只能是 0、2、3');
+    if (!this.runtime.storage.get('token')) throw error('还没有 token，先调用 POST /token');
+    if (!this.runtime.storage.get('userInfo')) throw error('还没有学生信息，先调用 POST /token');
+    const page = await this.preparePage(runType);
+    await this.waitForRoute(page);
+    return this.routeSnapshot();
+  }
+
+  routeSnapshot() {
+    const page = this.page;
+    if (!page) throw error('路线尚未加载', 409);
+    const d = page.data || {};
+    const task = d.sunrunlimiting || {};
+    const routes = Array.isArray(d.columnsLine) ? d.columnsLine : [];
+    return {
+      runType: d.runType,
+      task: {
+        id: task.id || task.paperId || task.taskId || '',
+        name: task.name || task.taskName || task.paperName || null,
+        mileage: task.mileage,
+        fitDegree: task.fitDegree,
+      },
+      lineDefaultIndex: Number(d.lineDefaultIndex) || 0,
+      taskDefaultIndex: Number(d.taskDefaultIndex) || 0,
+      routes: routes.map((r) => ({
+        id: r.pointId,
+        name: r.pointName,
+        taskId: r.taskId,
+        allCount: r.allCount,
+        points: (r.pointList || [])
+          .map((p) => [Number(p.latitude), Number(p.longitude)])
+          .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])),
+      })),
+    };
   }
 
   async stopRun() {

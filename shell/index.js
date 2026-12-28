@@ -22,6 +22,7 @@ API（JSON）:
   POST   /gyroscope                { x, y, z, timestamp? }
   POST   /camera                   { base64 } 或 { path }
   DELETE /camera                   清空照片
+  GET    /route                    加载并返回当前任务和路线（开跑前）?runType=0
   POST   /run                      { runType?, faceChecks?, offsiteGuard? }
   POST   /run/stop                 结束并提交
 `);
@@ -92,7 +93,8 @@ function createServer(phone) {
       return send(res, status, payload);
     };
     try {
-      const { pathname } = new URL(req.url, 'http://localhost');
+      const url = new URL(req.url, 'http://localhost');
+      const { pathname } = url;
       const method = req.method;
       const debug = pathname.startsWith('/_debug/');
       if (!debug) inbound = { at: Date.now(), method, url: req.url, headers: req.headers, body: null };
@@ -101,6 +103,9 @@ function createServer(phone) {
       }
       if (method === 'GET' && pathname === '/_debug/requests') {
         return finish(200, { outbound: phone.requests, inbound: phone.inbound });
+      }
+      if (method === 'GET' && pathname === '/route') {
+        return finish(200, await phone.loadRoute({ runType: url.searchParams.get('runType') }));
       }
       const body = (method === 'GET' || method === 'DELETE') ? {} : await readJson(req);
       if (inbound) inbound.body = body;

@@ -90,21 +90,24 @@ curl -X POST localhost:18081/location \
   -H 'content-type: application/json' \
   -d '{"latitude":32.00000,"longitude":118.00000,"accuracy":10,"speed":3}'
 
-# 3. 设置传感器（触发 onAccelerometerChange / onGyroscopeChange）
+# 3. 开跑前获取任务和路线（按当前 GPS 选最近路线）
+curl localhost:18081/route
+
+# 4. 设置传感器（触发 onAccelerometerChange / onGyroscopeChange）
 curl -X POST localhost:18081/accelerometer -H 'content-type: application/json' -d '{"x":0.1,"y":0.2,"z":9.8}'
 curl -X POST localhost:18081/gyroscope -H 'content-type: application/json' -d '{"x":0,"y":0,"z":0.01}'
 
-# 4. 设置摄像头照片，下一次 takePhoto 会返回它
+# 5. 设置摄像头照片，下一次 takePhoto 会返回它
 curl -X POST localhost:18081/camera -H 'content-type: application/json' -d '{"path":"/path/to/face.jpg"}'
 # 或直接给 base64
 curl -X POST localhost:18081/camera -H 'content-type: application/json' -d '{"base64":"..."}'
 # 清空
 curl -X DELETE localhost:18081/camera
 
-# 5. 开始跑步（可选 runType: 0 阳光跑任务、2 自由跑、3 自助耐力跑）
+# 6. 开始跑步（可选 runType: 0 阳光跑任务、2 自由跑、3 自助耐力跑）
 curl -X POST localhost:18081/run -H 'content-type: application/json' -d '{"runType":0}'
 
-# 6. 结束并提交
+# 7. 结束并提交
 curl -X POST localhost:18081/run/stop
 
 # 退出登录（清空 token 和学生信息）
@@ -122,9 +125,10 @@ curl -X POST localhost:18081/logout
 1. `lib/phone.js` 创建并持有一个 `wx` 运行时、原始跑步页实例和手机状态。
 2. `POST /token` 用 token 调 `GetStudentInfoByToken` 拿 `snCode`、学校信息，写入模拟存储。
 3. `POST /location` 更新 GPS 状态，并在跑步页注册了定位回调时直接派发。
-4. `POST /run` 解析 `../app/app-service.js` 里的 `define(...)` 模块，加载原始 `pages/run/index.js`，调 `onLoad`/`onShow` 初始化任务和路线，再调 `startRun`。
-5. 后续由外部 API 逐点注入 GPS；`POST /run/stop` 调原页面的 `stopRun`，由原逻辑提交 `sunRunExercises` 和 `sunRunExercisesDetail`。
-6. `lib/wx.js` 模拟 `wx.getStorageSync/request/getLocation/onLocationChange/showModal/...`，并给 `createCameraContext().takePhoto` 和 `getFileSystemManager().readFile` 接上 `/camera` 提供的照片。
+4. `GET /route` 用同样的方式加载 `pages/run/index.js` 并等待任务和路线就绪，但不调用 `startRun`；返回任务、路线列表和当前选中的路线下标。
+5. `POST /run` 解析 `../app/app-service.js` 里的 `define(...)` 模块，加载原始 `pages/run/index.js`，调 `onLoad`/`onShow` 初始化任务和路线，再调 `startRun`。
+6. 后续由外部 API 逐点注入 GPS；`POST /run/stop` 调原页面的 `stopRun`，由原逻辑提交 `sunRunExercises` 和 `sunRunExercisesDetail`。
+7. `lib/wx.js` 模拟 `wx.getStorageSync/request/getLocation/onLocationChange/showModal/...`，并给 `createCameraContext().takePhoto` 和 `getFileSystemManager().readFile` 接上 `/camera` 提供的照片。
 
 ## 默认行为里做的两处适配
 

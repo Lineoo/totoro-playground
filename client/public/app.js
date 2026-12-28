@@ -30,6 +30,8 @@ let backendSvc = null;
 let mapView = null;
 let mapMarker = null;
 let mapLoc = null;
+let routeLayer = null;
+let routeLoading = false;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mono = (v) => `<code>${esc(v)}</code>`;
@@ -438,6 +440,21 @@ async function runAction(action) {
     }
     return { path: '/location', body, done: '定位已注入' };
   }
+  if (action === 'browserLocation') {
+    if (!navigator.geolocation) throw new Error('浏览器不支持地理位置');
+    const position = await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, (err) => {
+        const reasons = { 1: '已拒绝定位权限', 2: '无法获取位置', 3: '定位超时' };
+        reject(new Error(reasons[err && err.code] || '浏览器定位失败'));
+      }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+    });
+    const body = {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    };
+    if (Number.isFinite(position.coords.accuracy)) body.accuracy = position.coords.accuracy;
+    return { path: '/location', body, done: '已使用浏览器定位' };
+  }
   if (action === 'accelerometer' || action === 'gyroscope') {
     const prefix = action === 'accelerometer' ? 'acc' : 'gyro';
     const body = { x: num(prefix + 'X'), y: num(prefix + 'Y'), z: num(prefix + 'Z') };
@@ -549,6 +566,10 @@ function ensureMap() {
     };
     locate.addTo(mapView);
     mapView.on('zoomend', updateMapInfo);
+    mapView.on('click', (event) => {
+      if (tab !== 'home' || step !== 2) return;
+      setLocationFromMap(event.latlng.lat, event.latlng.lng);
+    });
   }
   requestAnimationFrame(() => mapView.invalidateSize());
   updateMapInfo();
@@ -565,6 +586,85 @@ function setMapLocation(loc) {
   else mapMarker = L.marker([lat, lng]).addTo(mapView);
   mapView.setView([lat, lng], mapView.getZoom());
   updateMapInfo();
+}
+
+function renderRoute(data, fit) {
+  if (!mapView) return;
+  if (!routeLayer) routeLayer = L.layerGroup().addTo(mapView);
+  routeLayer.clearLayers();
+  if (!data || !Array.isArray(data.routes)) return;
+  const selected = Number(data.lineDefaultIndex) || 0;
+  data.routes.forEach((route, index) => {
+    const points = Array.isArray(route.points) ? route.points : [];
+    if (points.length < 2) return;
+    L.polyline(points, {
+      color: index === selected ? '#07c160' : '#3388ff',
+      weight: index === selected ? 5 : 3,
+      opacity: index === selected ? 0.95 : 0.45,
+    }).addTo(routeLayer);
+  });
+  if (fit && routeLayer.getLayers().length) {
+    mapView.fitBounds(L.featureGroup(routeLayer.getLayers()).getBounds(), { padding: [20, 20] });
+  }
+}
+
+function renderRouteInfo(data, error) {
+  const info = $('routeInfo');
+  const select = $('routeSelect');
+  if (!data) {
+    info.innerHTML = `<p class="muted">${esc(error || '暂无路线')}</p>`;
+    select.innerHTML = '<option>--</option>';
+    return;
+  }
+  const t = data.task || {};
+  const routes = Array.isArray(data.routes) ? data.routes : [];
+  const selected = Number(data.lineDefaultIndex) || 0;
+  info.innerHTML = kv([
+    ['任务', esc(t.name || '无')],
+    ['里程', t.mileage !== undefined ? mono(t.mileage) + ' <span class="muted">km</span>' : '<span class="muted">-</span>'],
+    ['fitDegree', esc(t.fitDegree ?? '-')],
+    ['路线', esc(routes.length + ' 条')],
+  ]);
+  select.innerHTML = routes.length
+    ? routes.map((r, i) => `<option${i === selected ? ' selected' : ''}>${esc(r.name || r.id || '路线 ' + (i + 1))}</option>`).join('')
+    : '<option>无</option>';
+}
+
+async function refreshRoute(fit) {
+  if (tab !== 'home' || step !== 2) return;
+  if (!shellConnected || !loggedIn) {
+    renderRoute(null);
+    renderRouteInfo(null, '请先连接 shell 并登录');
+    return;
+  }
+  if (routeLoading) return;
+  routeLoading = true;
+  try {
+    const data = await api('/api/shell/route');
+    renderRoute(data, !!fit);
+    renderRouteInfo(data, null);
+  } catch (e) {
+    renderRoute(null);
+    renderRouteInfo(null, e.message);
+  } finally {
+    routeLoading = false;
+  }
+}
+
+async function setLocationFromMap(latitude, longitude) {
+  try {
+    const result = await api('/api/shell/location', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ latitude, longitude }),
+    });
+    renderState(result);
+    notice(`已设置地图位置 ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, 'ok');
+    await load(true);
+    await refreshRoute(false);
+  } catch (e) {
+    notice(e.message, 'err');
+  }
 }
 
 function showTab(name) {
@@ -591,7 +691,10 @@ function showStep(index) {
   if (step === 2 || step === 3) {
     const slot = document.querySelector(`.map-slot[data-map-slot="${step}"]`);
     if (slot && $('mapWrap').parentElement !== slot) slot.appendChild($('mapWrap'));
-    requestAnimationFrame(ensureMap);
+    requestAnimationFrame(() => {
+      ensureMap();
+      if (step === 2) refreshRoute(true);
+    });
   }
 }
 
@@ -623,6 +726,7 @@ document.addEventListener('click', async (event) => {
     if (spec.step !== undefined) showStep(spec.step);
     else if (btn.dataset.gotoStep !== undefined) showStep(Number(btn.dataset.gotoStep));
     await load(true);
+    if (spec.path === '/location' && tab === 'home' && step === 2) await refreshRoute(false);
   } catch (e) {
     notice(e.message, 'err');
     if (e && e.web) {
