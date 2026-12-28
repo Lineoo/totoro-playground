@@ -235,6 +235,20 @@ class Phone {
   get events() { return this.runtime.events; }
   get requests() { return this.runtime.requests; }
 
+  setDevice(input) {
+    const o = input || {};
+    const updates = {};
+    for (const key of ['brand', 'model', 'system', 'buildId', 'xweb', 'mmwebSdk', 'mmwebId']) {
+      if (o[key] === undefined) continue;
+      const value = String(o[key]).trim();
+      if (!value) throw error(key + ' 不能为空');
+      updates[key] = value;
+    }
+    if (Object.keys(updates).length === 0) throw error('至少提供 brand、model、system、buildId、xweb、mmwebSdk、mmwebId 之一');
+    this.runtime.setDevice(updates);
+    return this.snapshot();
+  }
+
   async setToken(input) {
     const o = input || {};
     const token = String(o.token || '').trim().replace(/^Bearer\s+/i, '');
@@ -527,6 +541,8 @@ class Phone {
       baseUrl: this.baseUrl,
       token: this.runtime.storage.get('token') || '',
       userInfo: this.runtime.storage.get('userInfo') || null,
+      device: clone(this.runtime.device),
+      userAgent: this.runtime.userAgent(),
       location: clone(this.runtime.state.location),
       accelerometer: clone(this.accelerometer),
       gyroscope: clone(this.gyroscope),

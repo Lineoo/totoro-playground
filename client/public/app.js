@@ -235,6 +235,7 @@ function stateHtml(s) {
   const acc = s.accelerometer;
   const gyr = s.gyroscope;
   const cam = s.camera || {};
+  const dev = s.device || {};
   const vec = (v) => v ? mono(`x=${v.x ?? '-'} y=${v.y ?? '-'} z=${v.z ?? '-'}`) : '<span class="muted">无</span>';
   const coord = (v, digits) => typeof v === 'number' ? v.toFixed(digits) : '<span class="muted">无</span>';
 
@@ -252,6 +253,7 @@ function stateHtml(s) {
     <div class="subs">${subRow('主成绩', sub.main)}${subRow('轨迹详情', sub.detail)}</div>
     <h3>设备</h3>
     ${kv([
+      ['手机', esc([dev.brand, dev.model, dev.system].filter(Boolean).join(' / ') || '无')],
       ['定位', loc.latitude !== undefined ? mono(`${coord(loc.latitude, 6)}, ${coord(loc.longitude, 6)}`) : '<span class="muted">无</span>'],
       ['定位参数', `<span class="muted">精度 ${esc(loc.accuracy ?? '-')} m / 速度 ${esc(loc.speed ?? '-')} m/s / 海拔 ${esc(loc.altitude ?? '-')}</span>`],
       ['加速度', vec(acc)],
@@ -288,6 +290,20 @@ function renderState(state) {
     $('metricTime').textContent = run.time_data ?? '--';
     $('metricPace').textContent = run.speed_data ?? '--';
     $('metricFit').textContent = run.fitDegree ?? '--';
+    const dev = state.device || {};
+    for (const [key, id] of [
+      ['brand', 'deviceBrand'],
+      ['model', 'deviceModel'],
+      ['system', 'deviceSystem'],
+      ['buildId', 'deviceBuild'],
+      ['xweb', 'deviceXweb'],
+      ['mmwebSdk', 'deviceMmwebSdk'],
+      ['mmwebId', 'deviceMmwebId'],
+    ]) {
+      const el = $(id);
+      if (el && document.activeElement !== el && dev[key] !== undefined) el.value = dev[key];
+    }
+    $('deviceUa').textContent = state.userAgent || '';
     setMapLocation(state.location || {});
   }
   sampleSensors(state);
@@ -625,6 +641,23 @@ function tokenLoginBody(token) {
 }
 
 async function runAction(action) {
+  if (action === 'device') {
+    const body = {};
+    for (const [key, id] of [
+      ['brand', 'deviceBrand'],
+      ['model', 'deviceModel'],
+      ['system', 'deviceSystem'],
+      ['buildId', 'deviceBuild'],
+      ['xweb', 'deviceXweb'],
+      ['mmwebSdk', 'deviceMmwebSdk'],
+      ['mmwebId', 'deviceMmwebId'],
+    ]) {
+      const value = $(id).value.trim();
+      if (value) body[key] = value;
+    }
+    if (Object.keys(body).length === 0) throw new Error('至少填写一项设备信息');
+    return { path: '/device', body, done: '设备信息已更新' };
+  }
   if (action === 'token') {
     const token = $('token').value.trim();
     if (!token) throw new Error('token 不能为空');

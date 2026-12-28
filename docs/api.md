@@ -16,6 +16,8 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `baseUrl` | string | 当前学校后端 |
 | `token` | string | 当前 token |
 | `userInfo` | object \| null | 学生信息 |
+| `device` | object | 模拟设备，含 `brand`、`model`、`system`、`buildId` 等 |
+| `userAgent` | string | 当前请求使用的 UA，由 `device` 生成 |
 | `location` | object | GPS，含 `latitude`、`longitude`、`accuracy`、`speed`、`altitude` |
 | `accelerometer` | object | 最近一次加速度 `{ x, y, z }`，默认 `{ x: 0.1, y: 0.2, z: 9.8 }` |
 | `gyroscope` | object | 最近一次陀螺仪 `{ x, y, z }`，默认 `{ x: 0, y: 0, z: 0.01 }` |
@@ -105,6 +107,22 @@ shell 默认监听 `http://127.0.0.1:18081`。
 4. 如果这次登录没有显式给 `baseUrl`，且 shell 未被 `--base-url` 固定，则会根据返回的学生信息里的 `schoolBaseUrl`、`domainUrl`、`baseUrl` 自动切换（即使第 2 步用了 `schoolCode` 也可能被覆盖）。
 
 token 失效或学校后端不对会在这里报错。
+
+### POST `/device`
+
+修改模拟手机的设备信息，并据此重新生成 UA。至少提供其中一个字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `brand` | string | 品牌 |
+| `model` | string | 型号 |
+| `system` | string | 系统版本，如 `Android 14` |
+| `buildId` | string | 系统 Build 号 |
+| `xweb` | string | XWEB 版本号 |
+| `mmwebSdk` | string | MMWEBSDK 版本号 |
+| `mmwebId` | string | MMWEBID 编号，默认自动生成四位数 |
+
+成功返回最新手机状态（同 `GET /state`），其中 `device` 和 `userAgent` 为更新后的值。空值返回 `400`。
 
 ### POST `/logout`
 

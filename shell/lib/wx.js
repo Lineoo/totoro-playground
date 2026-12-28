@@ -1,6 +1,23 @@
 const DEFAULT_BASE = 'https://wxxcx.xtotoro.com';
 const PERIODIC = ['/getRunPointList', '/getRunPointListAbnormal', '/getCameraPolling'];
 const CAMERA_PATH = 'wxfile://tmp/camera.jpg';
+const DEFAULT_DEVICE = {
+  brand: 'Xiaomi',
+  model: 'Xiaomi 14',
+  system: 'Android 14',
+  platform: 'android',
+  buildId: 'UKQ1.230804.001',
+  chromeVersion: '116.0.0.0',
+  xweb: '1160065',
+  mmwebSdk: '20231202',
+  mmwebId: String(1000 + Math.floor(Math.random() * 9000)),
+  wechatVersion: '8.0.50',
+  wechatBuild: '2701',
+  wechatHex: '0x2800323B',
+  arch: 'arm64',
+  abi: 'arm64',
+  language: 'zh_CN',
+};
 
 function clone(value) {
   if (value === undefined) return undefined;
@@ -54,6 +71,7 @@ function createWx(options) {
   const logger = opt.logger || console;
   const verbose = !!opt.verbose;
   const baseUrl = (opt.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
+  const device = Object.assign({}, DEFAULT_DEVICE, opt.device || {});
   const requests = [];
   const events = [];
   const locationHandlers = [];
@@ -79,6 +97,20 @@ function createWx(options) {
   function record(type, label, detail) {
     events.push({ at: Date.now(), type, label, detail: detail === undefined ? '' : String(detail) });
     if (events.length > 500) events.splice(0, events.length - 500);
+  }
+  function userAgent() {
+    return 'Mozilla/5.0 (Linux; ' + device.system + '; ' + device.model + ' Build/' + device.buildId + '; wv) ' +
+      'AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/' + device.chromeVersion +
+      ' Mobile Safari/537.36 XWEB/' + device.xweb + ' MMWEBSDK/' + device.mmwebSdk + ' MMWEBID/' + device.mmwebId +
+      ' MicroMessenger/' + device.wechatVersion + '.' + device.wechatBuild + '(' + device.wechatHex + ')' +
+      ' WeChat/' + device.arch + ' Weixin NetType/WIFI Language/' + device.language + ' ABI/' + device.abi;
+  }
+  function setDevice(input) {
+    const o = input || {};
+    for (const key of Object.keys(DEFAULT_DEVICE)) {
+      if (Object.prototype.hasOwnProperty.call(o, key)) device[key] = String(o[key]);
+    }
+    return clone(device);
   }
 
   function callbackResult(opts, result) {
@@ -129,7 +161,7 @@ function createWx(options) {
       const url = String(o.url || '');
       const method = String(o.method || 'GET').toUpperCase();
       const headers = Object.assign({
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/116.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.50.2701(0x2800323B) WeChat/arm64 Weixin NetType/WIFI Language/zh_CN ABI/arm64',
+        'User-Agent': userAgent(),
         Referer: 'https://servicewechat.com/wx8e8598deed63f9b1/75/page-frame.html',
       }, o.header || {});
       const controller = new AbortController();
@@ -254,18 +286,18 @@ function createWx(options) {
     getSystemInfoSync() {
       record('device', '读取设备信息', '');
       return {
-        brand: 'Xiaomi',
-        model: 'Android Device',
+        brand: device.brand,
+        model: device.model,
         pixelRatio: 2.75,
         screenWidth: 393,
         screenHeight: 873,
         windowWidth: 393,
         windowHeight: 873,
         statusBarHeight: 24,
-        language: 'zh_CN',
-        version: '8.0.50',
-        system: 'Android 14',
-        platform: 'android',
+        language: device.language,
+        version: device.wechatVersion,
+        system: device.system,
+        platform: device.platform,
         SDKVersion: '3.6.0',
         fontSizeSetting: 16,
       };
@@ -435,7 +467,7 @@ function createWx(options) {
 
   function pending() { return state.pending; }
 
-  return { wx, storage, state, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers };
+  return { wx, storage, state, device, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers, userAgent, setDevice };
 }
 
 module.exports = { createWx, DEFAULT_BASE, clone, CAMERA_PATH };

@@ -38,6 +38,7 @@ node index.js
 - `DELETE /events` 清空动作记录
 - `GET /requests` 读取 shell 发给后端的出站请求记录（最多保留 500 条）
 - `DELETE /requests` 清空出站请求记录
+- `POST /device` 修改模拟手机的 `brand`、`model`、`system`、`buildId`、`xweb`、`mmwebSdk`、`mmwebId`，UA 会随之更新
 
 `/state` 大致结构：
 
@@ -46,6 +47,8 @@ node index.js
   "baseUrl": "https://wxxcx.xtotoro.com",
   "token": "当前 token",
   "userInfo": {},
+  "device": { "brand": "Xiaomi", "model": "Xiaomi 14", "system": "Android 14", "buildId": "UKQ1.230804.001" },
+  "userAgent": "Mozilla/5.0 (Linux; Android 14; Xiaomi 14 Build/UKQ1.230804.001; wv) ...",
   "location": { "latitude": 0, "longitude": 0, "accuracy": 10, "speed": 0, "altitude": 0 },
   "accelerometer": { "x": 0.1, "y": 0.2, "z": 9.8 },
   "gyroscope": { "x": 0, "y": 0, "z": 0.01 },
@@ -142,7 +145,7 @@ curl -X POST localhost:18081/logout
 
 - 不实现 `app.js` 的跨进程离线队列：`RunInfo-*` 只存在本次进程内存里，不会在下次启动自动重试历史失败成绩。
 - 传感器不会自动采样，只有调用 API 时才会产生事件；原始逻辑仍会创建 `motionAnalyzer` 并上传遥测摘要，但采样点为空。如果学校严格要求传感器特征，这次成绩可能不达标。
-- 设备信息固定为 `Xiaomi / Android Device / Android 14 / 微信 8.0.50`，可在 `lib/wx.js` 的 `getSystemInfoSync` 里修改。
+- 设备信息默认是 `Xiaomi 14 / Android 14 / 微信 8.0.50`，UA 带有 `XWEB`、`MMWEBSDK`、`MMWEBID` 字段，`MMWEBID` 默认随机生成；可通过 `POST /device` 修改，UA 和 `getSystemInfoSync` 会同步更新。
 - 不会自动 `wx.login` 刷新 token。token 过期会在 `POST /token` 阶段直接报错。
 - 不会渲染页面、不会播放音频。摄像头只提供照片文件，不做真实采集。
 - 壳子直接调用 `stopRun`，绕过 UI 的“未达里程/结束确认”，但服务端仍会按自己的规则判定。

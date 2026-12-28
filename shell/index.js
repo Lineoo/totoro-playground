@@ -19,6 +19,7 @@ API（JSON）:
   GET    /requests                 读取 shell 发给后端的出站请求
   DELETE /requests                 清空出站请求记录
   POST   /token                    { token, baseUrl?, schoolCode?, userInfo? }
+  POST   /device                   { brand?, model?, system?, buildId? }
   POST   /logout                   退出登录
   POST   /location                 { latitude, longitude, accuracy?, speed?, altitude? }
   POST   /accelerometer            { x, y, z, timestamp? }
@@ -114,6 +115,7 @@ function createServer(phone) {
       const body = (method === 'GET' || method === 'DELETE') ? {} : await readJson(req);
       let result;
       if (method === 'POST' && pathname === '/token') result = await phone.setToken(body);
+      else if (method === 'POST' && pathname === '/device') result = phone.setDevice(body);
       else if (method === 'POST' && pathname === '/logout') result = phone.logout();
       else if (method === 'POST' && pathname === '/location') result = phone.setLocation(body);
       else if (method === 'POST' && pathname === '/accelerometer') result = phone.setSensor('accelerometer', body);
