@@ -1,9 +1,10 @@
 # 龙猫操场 #
 
-项目分三层：
+项目分四层：
 
 - 原始代码
 - 模拟环境
+- 后端仿真
 - 遥控界面
 
 仓库：
@@ -11,14 +12,12 @@
 ```
 totoro-playground/
 - shell/            # wx 模拟环境
-  - dev/            # 开发测试
-  - lib/
-  - index.js
-  - package.json
   - README.md
-- remote/           # 客户端
+- remote/           # 后端仿真
+- client/           # 客户端
   - README.md
 - docs/
+  - api.md          # shell HTTP API
   - raw.md          # 页面、接口、风控逻辑说明
 - scripts/
   - extract.py      # 解包脚本
@@ -41,6 +40,10 @@ totoro-playground/
 ## 模拟环境
 
 壳子的用法、输入格式和限制见 [shell/README.md](shell/README.md)。
+
+## 后端仿真
+
+TODO 模拟后端接收消息
 
 ## 遥控界面
 
