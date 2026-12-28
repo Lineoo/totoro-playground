@@ -162,7 +162,6 @@ class Phone {
     this.running = false;
     this.accelerometer = null;
     this.gyroscope = null;
-    this.inbound = [];
     this.runtime = createWx({
       storage: { hasReadLocationGuide: true, vibrate: true },
       baseUrl: this.baseUrl,
@@ -188,8 +187,6 @@ class Phone {
     global.getRegExp = (...args) => new RegExp(...args);
     global.getDate = (...args) => new Date(...args);
   }
-
-  get requests() { return this.runtime.requests; }
 
   async setToken(input) {
     const o = input || {};

@@ -13,8 +13,7 @@ function usage() {
   --help              显示本帮助
 
 API（JSON）:
-  GET    /_debug/state             读取手机当前状态
-  GET    /_debug/requests          最近的出站和入站网络请求记录
+  GET    /state                    读取手机当前状态
   POST   /token                    { token, baseUrl?, schoolCode?, userInfo? }
   POST   /logout                   退出登录
   POST   /location                 { latitude, longitude, accuracy?, speed?, altitude? }
@@ -84,31 +83,17 @@ function readJson(req) {
 
 function createServer(phone) {
   return http.createServer(async (req, res) => {
-    let inbound = null;
-    const finish = (status, payload) => {
-      if (inbound) {
-        phone.inbound.push({ ...inbound, response: { status, body: payload } });
-        if (phone.inbound.length > 500) phone.inbound.splice(0, phone.inbound.length - 500);
-      }
-      return send(res, status, payload);
-    };
     try {
       const url = new URL(req.url, 'http://localhost');
       const { pathname } = url;
       const method = req.method;
-      const debug = pathname.startsWith('/_debug/');
-      if (!debug) inbound = { at: Date.now(), method, url: req.url, headers: req.headers, body: null };
-      if (method === 'GET' && pathname === '/_debug/state') {
-        return finish(200, phone.snapshot());
-      }
-      if (method === 'GET' && pathname === '/_debug/requests') {
-        return finish(200, { outbound: phone.requests, inbound: phone.inbound });
+      if (method === 'GET' && pathname === '/state') {
+        return send(res, 200, phone.snapshot());
       }
       if (method === 'GET' && pathname === '/route') {
-        return finish(200, await phone.loadRoute({ runType: url.searchParams.get('runType') }));
+        return send(res, 200, await phone.loadRoute({ runType: url.searchParams.get('runType') }));
       }
       const body = (method === 'GET' || method === 'DELETE') ? {} : await readJson(req);
-      if (inbound) inbound.body = body;
       let result;
       if (method === 'POST' && pathname === '/token') result = await phone.setToken(body);
       else if (method === 'POST' && pathname === '/logout') result = phone.logout();
@@ -119,12 +104,12 @@ function createServer(phone) {
       else if (method === 'DELETE' && pathname === '/camera') result = phone.clearCamera();
       else if (method === 'POST' && pathname === '/run') result = await phone.startRun(body);
       else if (method === 'POST' && pathname === '/run/stop') result = await phone.stopRun();
-      else return finish(404, { error: '没有这个接口: ' + method + ' ' + pathname });
-      return finish(200, result);
+      else return send(res, 404, { error: '没有这个接口: ' + method + ' ' + pathname });
+      return send(res, 200, result);
     } catch (e) {
       const status = e && e.status || 500;
       console.error('失败:', e && e.message || e);
-      return finish(status, { error: String(e && e.message || e) });
+      return send(res, status, { error: String(e && e.message || e) });
     }
   });
 }

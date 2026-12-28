@@ -4,10 +4,10 @@
 
 shell 默认监听 `http://127.0.0.1:18081`。
 
-- 成功：`200`，写操作返回最新手机状态（同 `GET /_debug/state`）
+- 成功：`200`，写操作返回最新手机状态（同 `GET /state`）
 - 失败：`{ "error": "..." }`，状态码 `400` 参数或状态错误、`404` 没有该接口、`409` 已经在跑步、`502` 上游请求失败
 
-### GET `/_debug/state`
+### GET `/state`
 
 返回当前手机状态。
 
@@ -41,31 +41,6 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `task` | string \| null | 任务名 |
 | `finished` | boolean | 是否已结束 |
 | `stopping` | boolean | 是否正在结束或提交 |
-
-### GET `/_debug/requests`
-
-返回 shell 的两类网络请求记录，各最多 500 条：
-
-- `outbound`：出站请求，即 shell（模拟小程序）发给后端的请求
-- `inbound`：入站请求，即客户端发给 shell 的控制请求，不含 `/_debug/*` 调试接口
-
-```json
-{
-  "outbound": [{ "url": "...", "method": "POST", "at": 1767000000000, "status": 200, "data": {} }],
-  "inbound": [
-    {
-      "at": 1767000000000,
-      "method": "POST",
-      "url": "/location",
-      "headers": { "host": "127.0.0.1:18081", "content-type": "application/json" },
-      "body": { "latitude": 32, "longitude": 118 },
-      "response": { "status": 200, "body": {} }
-    }
-  ]
-}
-```
-
-出站请求失败时没有 `status`，改为 `error` 字符串。入站请求的 `response` 是 shell 返回的状态码和响应内容。`at` 是毫秒时间戳。
 
 ### POST `/token`
 
@@ -484,9 +459,8 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 请求 `http://127.0.0.1:18082/api/shell/<路径>` 会去掉 `/api/shell` 前缀，转发到 shell 的 `/<路径>`。例如：
 
 ```text
-GET  /api/shell/_debug/state    -> GET  http://127.0.0.1:18081/_debug/state
-POST /api/shell/token          -> POST http://127.0.0.1:18081/token
-GET  /api/shell/_debug/requests -> GET  http://127.0.0.1:18081/_debug/requests
+GET  /api/shell/state -> GET  http://127.0.0.1:18081/state
+POST /api/shell/token -> POST http://127.0.0.1:18081/token
 ```
 
 ### `/api/backend/*`

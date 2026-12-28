@@ -2,16 +2,11 @@ const $ = (id) => document.getElementById(id);
 const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' };
 
 let lastState = '';
-let lastRequests = '';
-let shellReqTab = 'out';
-let shellInbound = [];
-let shellOutbound = [];
 let lastBackend = '';
 let lastBackendState = '';
 let lastServices = '';
 let config = {};
 let loading = false;
-const openKeys = new Set();
 const TAB_NOTES = {
   advanced: '高级操作面板尚未实现。',
   auto: '自动化面板尚未实现。',
@@ -146,29 +141,6 @@ function stateHtml(s) {
     ])}`;
 }
 
-function requestsHtml(requests) {
-  const list = requests.slice(-100).reverse();
-  if (!list.length) return '<p class="muted">暂无请求</p>';
-  return list.map((req) => {
-    const key = `${req.at}|${req.method}|${req.url}`;
-    const ok = req.status >= 200 && req.status < 300;
-    const payload = JSON.stringify({
-      ...(req.error ? { error: req.error } : {}),
-      ...(req.status !== undefined ? { status: req.status } : {}),
-      ...(req.data !== undefined ? { response: req.data } : {}),
-    }, null, 2);
-    return `<details class="req" data-key="${esc(key)}"${openKeys.has(key) ? ' open' : ''}>
-      <summary>
-        <span class="t">${esc(fmtTime(req.at))}</span>
-        <span class="m">${esc(req.method)}</span>
-        <span class="st ${req.error ? 'bad' : (ok ? 'ok' : 'warn')}">${esc(req.error ? 'ERR' : req.status ?? '-')}</span>
-        <span class="u">${esc(req.url)}</span>
-      </summary>
-      <pre>${esc(payload)}</pre>
-    </details>`;
-  }).join('');
-}
-
 function loginStateHtml(state) {
   const u = state.userInfo || {};
   const who = [u.studentName, u.snCode, u.schoolName].filter(Boolean).map(esc).join(' / ');
@@ -192,22 +164,6 @@ function renderState(state) {
     setMapLocation(state.location || {});
   }
   updateControls();
-}
-
-function renderShellRequests() {
-  $('inboundCount').textContent = shellInbound.length + ' 条';
-  $('reqCount').textContent = shellOutbound.length + ' 条';
-  for (const b of document.querySelectorAll('#shellReqTabs .sub-tab')) b.classList.toggle('active', b.dataset.reqTab === shellReqTab);
-  $('requests').innerHTML = shellReqTab === 'in' ? receivedHtml(shellInbound) : requestsHtml(shellOutbound);
-}
-
-function renderRequests(data) {
-  const sig = JSON.stringify(data);
-  if (sig === lastRequests) return;
-  lastRequests = sig;
-  shellInbound = data.inbound || [];
-  shellOutbound = data.outbound || [];
-  renderShellRequests();
 }
 
 function receivedHtml(requests) {
@@ -364,7 +320,7 @@ async function refreshServices() {
 
 async function refreshState() {
   try {
-    const state = await api('/api/shell/_debug/state');
+    const state = await api('/api/shell/state');
     renderState(state);
   } catch (e) {
     webConnected = !(e && e.web);
@@ -377,23 +333,12 @@ async function refreshState() {
   }
 }
 
-async function refreshRequests() {
-  try {
-    const data = await api('/api/shell/_debug/requests');
-    renderRequests(data);
-  } catch (e) {
-    if (e && e.web) webConnected = false;
-    shellConnected = false;
-    updateControls();
-  }
-}
-
 async function load(force) {
   if (loading) return;
   if (!force && (!($('autoRefresh').checked) || document.hidden)) return;
   loading = true;
   try {
-    await Promise.all([refreshState(), refreshRequests(), refreshBackend(), refreshServices()]);
+    await Promise.all([refreshState(), refreshBackend(), refreshServices()]);
   } catch (e) {
     if (e && e.web) webConnected = false;
     updateControls();
@@ -867,18 +812,6 @@ document.addEventListener('click', async (event) => {
   }
 });
 
-$('requests').addEventListener('click', (event) => {
-  const summary = event.target.closest('summary');
-  if (!summary) return;
-  const details = summary.parentElement;
-  const key = details && details.dataset.key;
-  if (!key) return;
-  requestAnimationFrame(() => {
-    if (details.open) openKeys.add(key);
-    else openKeys.delete(key);
-  });
-});
-
 $('cameraFile').addEventListener('change', () => {
   const file = $('cameraFile').files[0];
   const preview = $('cameraPreview');
@@ -900,13 +833,6 @@ $('mainTabs').addEventListener('click', (event) => {
 $('stepper').addEventListener('click', (event) => {
   const btn = event.target.closest('.step-btn');
   if (btn) showStep(Number(btn.dataset.step));
-});
-
-$('shellReqTabs').addEventListener('click', (event) => {
-  const btn = event.target.closest('.sub-tab');
-  if (!btn) return;
-  shellReqTab = btn.dataset.reqTab;
-  renderShellRequests();
 });
 
 $('runTabs').addEventListener('click', (event) => {

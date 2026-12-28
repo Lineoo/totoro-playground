@@ -96,7 +96,7 @@ function localTarget(url) {
 function createManager(shell, backend) {
   const entries = new Map();
   for (const def of [
-    { key: 'shell', url: shell, script: path.join(__dirname, '..', 'shell', 'index.js'), health: '/_debug/state' },
+    { key: 'shell', url: shell, script: path.join(__dirname, '..', 'shell', 'index.js'), health: '/state' },
     { key: 'backend', url: backend, script: path.join(__dirname, '..', 'backend', 'index.js'), health: '/_debug/requests' },
   ]) {
     entries.set(def.key, { ...def, target: localTarget(def.url), child: null, alive: false, stopping: false, error: null });
