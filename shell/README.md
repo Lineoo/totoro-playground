@@ -104,8 +104,8 @@ curl -X POST localhost:18081/camera -H 'content-type: application/json' -d '{"ba
 # 清空
 curl -X DELETE localhost:18081/camera
 
-# 6. 开始跑步（可选 runType: 0 阳光跑任务、2 自由跑、3 自助耐力跑）
-curl -X POST localhost:18081/run -H 'content-type: application/json' -d '{"runType":0}'
+# 6. 开始跑步（可选 runType: 0 阳光跑任务、2 自由跑、3 自助耐力跑；lineId 指定路线）
+curl -X POST localhost:18081/run -H 'content-type: application/json' -d '{"runType":0,"lineId":"route-mock"}'
 
 # 7. 结束并提交
 curl -X POST localhost:18081/run/stop

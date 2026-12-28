@@ -160,6 +160,7 @@ token 失效或学校后端不对会在这里报错。
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `runType` | number | 否 | 默认 0，可选 0、2、3 |
+| `lineId` | string | 否 | 指定路线 `pointId`，省略时用当前定位最近的路线；自由跑忽略 |
 | `faceChecks` | boolean | 否 | 默认 `false`，跳过页面的人脸检查 |
 | `offsiteGuard` | boolean | 否 | 默认 `true`，保留离场暂停/终止保护 |
 
@@ -225,7 +226,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/wxxcx/sunrun/getRunBegin`
 
-请求 `runType`（0 阳光跑任务、1 自由跑、2 自助耐力跑）、`paperId`、`lineId`、`version`、`phoneInfo`。任务跑和耐力跑要求 `paperId=task-mock`、`lineId=route-mock`。
+请求 `runType`（0 阳光跑任务、1 自由跑、2 自助耐力跑）、`paperId`、`lineId`、`version`、`phoneInfo`。任务跑和耐力跑要求 `paperId` 等于任务 `id`，`lineId` 是任务 `runPointList` 里的任一 `pointId`。
 
 每次调用创建会话并返回：
 

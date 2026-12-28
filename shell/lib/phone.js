@@ -297,6 +297,13 @@ class Phone {
     try {
       const page = await this.preparePage(runType);
       await this.waitForRoute(page);
+      if (o.lineId !== undefined && runType !== 2) {
+        const routes = Array.isArray(page.data.columnsLine) ? page.data.columnsLine : [];
+        const index = routes.findIndex((r) => String(r.pointId) === String(o.lineId));
+        if (index < 0) throw error('路线不存在: ' + o.lineId);
+        page.data.lineDefaultIndex = index;
+        if (typeof page.getSunRunLine === 'function') page.getSunRunLine(routes[index].pointList);
+      }
 
       if (!o.faceChecks) applyFaceBypass(page);
       if (o.offsiteGuard === false) applyOffsiteBypass(page);

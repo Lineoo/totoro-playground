@@ -13,7 +13,6 @@ let config = {};
 let loading = false;
 const openKeys = new Set();
 const TAB_NOTES = {
-  simple: '简易操作面板尚未实现。',
   advanced: '高级操作面板尚未实现。',
   auto: '自动化面板尚未实现。',
 };
@@ -32,6 +31,10 @@ let mapMarker = null;
 let mapLoc = null;
 let routeLayer = null;
 let routeLoading = false;
+let routeQueued = false;
+let routeData = null;
+const JOY_SPEED = 3;
+const joy = { x: 0, y: 0, active: false, timer: null, pos: null, lastAt: 0 };
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mono = (v) => `<code>${esc(v)}</code>`;
@@ -469,11 +472,16 @@ async function runAction(action) {
   if (action === 'clearCamera') return { path: '/camera', method: 'DELETE', done: '照片已清空' };
   if (action === 'run' || action === 'startRun') {
     if (action === 'startRun' && runActive) return { step: 3 };
+    const runType = Number(action === 'startRun' ? $('runMode').value : $('runType').value);
     const body = {
-      runType: Number($('runType').value),
+      runType,
       faceChecks: $('faceChecks').checked,
       offsiteGuard: $('offsiteGuard').checked,
     };
+    if (action === 'startRun' && runType !== 2 && routeData && Array.isArray(routeData.routes)) {
+      const selected = routeData.routes[Number(routeData.lineDefaultIndex) || 0];
+      if (selected && selected.id) body.lineId = selected.id;
+    }
     return { path: '/run', body, done: '跑步已开始', ...(action === 'startRun' ? { step: 3 } : {}) };
   }
   if (action === 'stopRun') {
@@ -494,6 +502,10 @@ function updateControls() {
   $('logoutBtn').hidden = !loggedIn;
   $('logoutBtn').disabled = !shellConnected || runActive;
   for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'randomTokenBtn']) $(id).disabled = loggedIn;
+  const joyEl = $('joystick');
+  if (joyEl) joyEl.classList.toggle('disabled', !runActive);
+  if (!runActive && joy.active) stopJoystick();
+  else if (!joy.active) updateJoystickInfo();
   renderStatus();
 }
 
@@ -614,6 +626,7 @@ function renderRouteInfo(data, error) {
   if (!data) {
     info.innerHTML = `<p class="muted">${esc(error || '暂无路线')}</p>`;
     select.innerHTML = '<option>--</option>';
+    select.disabled = true;
     return;
   }
   const t = data.task || {};
@@ -628,26 +641,35 @@ function renderRouteInfo(data, error) {
   select.innerHTML = routes.length
     ? routes.map((r, i) => `<option${i === selected ? ' selected' : ''}>${esc(r.name || r.id || '路线 ' + (i + 1))}</option>`).join('')
     : '<option>无</option>';
+  select.disabled = routes.length === 0;
 }
 
 async function refreshRoute(fit) {
   if (tab !== 'home' || step !== 2) return;
   if (!shellConnected || !loggedIn) {
+    routeData = null;
     renderRoute(null);
     renderRouteInfo(null, '请先连接 shell 并登录');
     return;
   }
-  if (routeLoading) return;
+  if (routeLoading) { routeQueued = true; return; }
   routeLoading = true;
   try {
-    const data = await api('/api/shell/route');
+    const runType = Number($('runMode').value) || 0;
+    const data = await api('/api/shell/route?runType=' + runType);
+    routeData = data;
     renderRoute(data, !!fit);
     renderRouteInfo(data, null);
   } catch (e) {
+    routeData = null;
     renderRoute(null);
     renderRouteInfo(null, e.message);
   } finally {
     routeLoading = false;
+    if (routeQueued) {
+      routeQueued = false;
+      refreshRoute(fit);
+    }
   }
 }
 
@@ -665,6 +687,93 @@ async function setLocationFromMap(latitude, longitude) {
   } catch (e) {
     notice(e.message, 'err');
   }
+}
+
+function joystickVector() {
+  const r = Math.hypot(joy.x, joy.y);
+  if (r > 1) return { x: joy.x / r, y: joy.y / r, r: 1 };
+  return { x: joy.x, y: joy.y, r };
+}
+
+function updateJoystickInfo() {
+  const speedEl = $('joystickSpeed');
+  if (speedEl) speedEl.textContent = (JOY_SPEED * Math.min(1, Math.hypot(joy.x, joy.y))).toFixed(1) + ' m/s';
+  const hint = $('joystickHint');
+  if (hint) hint.textContent = runActive ? '拖动摇杆控制方向，松开停止。' : '开始跑步后拖动摇杆，按跑步速度移动 GPS。';
+}
+
+function setJoystickFromEvent(event) {
+  const el = $('joystick');
+  const rect = el.getBoundingClientRect();
+  const max = rect.width / 2 - 22;
+  let x = (event.clientX - (rect.left + rect.width / 2)) / max;
+  let y = (event.clientY - (rect.top + rect.height / 2)) / max;
+  const r = Math.hypot(x, y);
+  if (r > 1) { x /= r; y /= r; }
+  joy.x = x;
+  joy.y = y;
+  const knob = $('joystickKnob');
+  if (knob) knob.style.transform = `translate(${x * max}px, ${y * max}px)`;
+  updateJoystickInfo();
+}
+
+function stopJoystick() {
+  joy.active = false;
+  if (joy.timer) { clearTimeout(joy.timer); joy.timer = null; }
+  joy.x = 0;
+  joy.y = 0;
+  joy.pos = null;
+  const el = $('joystick');
+  if (el) el.classList.remove('dragging');
+  const knob = $('joystickKnob');
+  if (knob) knob.style.transform = 'translate(0px, 0px)';
+  updateJoystickInfo();
+}
+
+async function joyTick() {
+  if (!joy.active) return;
+  if (!runActive || tab !== 'home' || step !== 3 || runTab !== 'simple') { stopJoystick(); return; }
+  const v = joystickVector();
+  const now = Date.now();
+  const dt = Math.max(0.1, Math.min(2, (now - joy.lastAt) / 1000));
+  joy.lastAt = now;
+  if (v.r > 0.05) {
+    if (!joy.pos && mapLoc) joy.pos = { lat: mapLoc.lat, lng: mapLoc.lng };
+    if (joy.pos) {
+      const dist = JOY_SPEED * v.r * dt;
+      const lat = joy.pos.lat + (-v.y * dist) / 111320;
+      const lng = joy.pos.lng + (v.x * dist) / ((111320 * Math.cos(lat * Math.PI / 180)) || 1);
+      joy.pos = { lat, lng };
+      try {
+        const result = await api('/api/shell/location', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ latitude: lat, longitude: lng }),
+        });
+        renderState(result);
+      } catch (e) {
+        notice('摇杆移动失败: ' + e.message, 'err');
+        stopJoystick();
+        return;
+      }
+    }
+  }
+  if (joy.active) joy.timer = setTimeout(joyTick, 1000);
+}
+
+function startJoystick(event) {
+  if (event.button !== undefined && event.button !== 0) return;
+  if (!runActive) { notice('先开始跑步，再使用摇杆', 'err'); return; }
+  if (!shellConnected) { notice('Shell 未连接', 'err'); return; }
+  event.preventDefault();
+  const el = $('joystick');
+  joy.active = true;
+  joy.pos = mapLoc ? { lat: mapLoc.lat, lng: mapLoc.lng } : null;
+  joy.lastAt = Date.now();
+  el.classList.add('dragging');
+  try { el.setPointerCapture(event.pointerId); } catch (e) {}
+  setJoystickFromEvent(event);
+  joy.timer = setTimeout(joyTick, 1000);
 }
 
 function showTab(name) {
@@ -805,8 +914,35 @@ $('runTabs').addEventListener('click', (event) => {
   if (!btn) return;
   for (const b of document.querySelectorAll('#runTabs .sub-tab')) b.classList.toggle('active', b === btn);
   runTab = btn.dataset.runTab;
-  $('runTabBody').innerHTML = `<p class="muted">${esc(TAB_NOTES[runTab])}</p>`;
+  $('runSimple').hidden = runTab !== 'simple';
+  const placeholder = $('runTabPlaceholder');
+  placeholder.hidden = runTab === 'simple';
+  if (runTab !== 'simple') {
+    placeholder.textContent = TAB_NOTES[runTab] || '';
+    stopJoystick();
+  }
   updateControls();
+});
+
+const joystickEl = $('joystick');
+joystickEl.addEventListener('pointerdown', startJoystick);
+joystickEl.addEventListener('pointermove', (event) => {
+  if (joy.active) setJoystickFromEvent(event);
+});
+joystickEl.addEventListener('pointerup', stopJoystick);
+joystickEl.addEventListener('pointercancel', stopJoystick);
+joystickEl.addEventListener('lostpointercapture', () => {
+  if (joy.active) stopJoystick();
+});
+
+$('routeSelect').addEventListener('change', () => {
+  if (!routeData) return;
+  routeData.lineDefaultIndex = $('routeSelect').selectedIndex;
+  renderRoute(routeData, false);
+});
+
+$('runMode').addEventListener('change', () => {
+  if (tab === 'home' && step === 2) refreshRoute(true);
 });
 
 $('autoRefresh').addEventListener('change', () => {

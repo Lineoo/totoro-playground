@@ -8,7 +8,6 @@ const DATA = require('./data.json');
 const STUDENT = DATA.student;
 const TASK = DATA.task;
 const TASK_ID = TASK.id;
-const ROUTE_ID = TASK.runPointList[0].pointId;
 const TASK_MILEAGE = TASK.mileage;
 const TASK_FIT_DEGREE = TASK.fitDegree;
 const TASK_MAX_TIME = TASK.maxTime;
@@ -173,12 +172,12 @@ function answer(pathname, origin, req, body, state) {
     const runType = apiType === 2 ? 3 : apiType === 1 ? 2 : 0;
     if (runType !== 2) {
       if (!body || String(body.paperId) !== TASK_ID) return fail('任务不存在');
-      if (String(body.lineId) !== ROUTE_ID) return fail('路线不存在');
+      if (!TASK.runPointList.some((r) => String(r.pointId) === String(body.lineId))) return fail('路线不存在');
     }
     const scantronId = 'mock-scantron-' + (++state.runSeq);
     state.sessions.set(scantronId, {
       scantronId, runType, apiRunType: String(apiType),
-      taskId: runType === 2 ? '' : TASK_ID, lineId: runType === 2 ? '' : ROUTE_ID,
+      taskId: runType === 2 ? '' : TASK_ID, lineId: runType === 2 ? '' : String(body.lineId),
       createdAt: Date.now(), main: null, detail: null,
     });
     return {

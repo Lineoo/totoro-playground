@@ -70,7 +70,7 @@ node index.js
 学生、任务和路线固定，数据在 `data.json`，修改后重启 backend 生效：
 
 - 学生 `mock001` / `Mock 学生` / `Mock 大学`，学校代码 `99999`
-- 任务 `task-mock`，里程 0.05 km，路线 `route-mock`，11 个轨迹点
+- 任务的 `runPointList` 可以放多条路线，`getRunBegin` 接受其中任一路线的 `pointId`
 - 任务日期 2020-01-01 至 2099-12-31，没有时段限制
 
 主成绩校验里的里程要求、`fitDegree` 要求和用时上限也取自 `data.json` 里任务的 `mileage`、`fitDegree`、`maxTime`。

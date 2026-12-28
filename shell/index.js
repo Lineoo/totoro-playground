@@ -23,7 +23,7 @@ API（JSON）:
   POST   /camera                   { base64 } 或 { path }
   DELETE /camera                   清空照片
   GET    /route                    加载并返回当前任务和路线（开跑前）?runType=0
-  POST   /run                      { runType?, faceChecks?, offsiteGuard? }
+  POST   /run                      { runType?, lineId?, faceChecks?, offsiteGuard? }
   POST   /run/stop                 结束并提交
 `);
 }

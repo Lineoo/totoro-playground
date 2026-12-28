@@ -336,6 +336,44 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
   background: #faf7f0;
 }
 
+.joy-panel { display: flex; align-items: center; gap: 16px; padding: 4px 0; }
+.joystick {
+  position: relative;
+  flex: none;
+  width: 120px;
+  height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #fffefb 0 34%, #f3eee4 35% 100%);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.joystick.dragging { cursor: grabbing; }
+.joystick.disabled { opacity: 0.45; cursor: not-allowed; }
+.joystick-axis::before,
+.joystick-axis::after {
+  content: "";
+  position: absolute;
+  background: rgba(122, 132, 144, 0.25);
+}
+.joystick-axis::before { left: 50%; top: 12px; bottom: 12px; width: 1px; }
+.joystick-axis::after { top: 50%; left: 12px; right: 12px; height: 1px; }
+.joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 4px 10px rgba(36, 48, 59, 0.25);
+  pointer-events: none;
+}
+.joy-info { min-width: 0; }
+.joy-speed { font: 600 20px/1.2 var(--mono); }
+
 .wide {
   width: 100%;
   margin-top: 12px;
