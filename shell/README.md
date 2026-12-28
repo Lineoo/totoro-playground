@@ -34,6 +34,8 @@ node index.js
 ### 状态
 
 - `GET /state` 读取手机当前状态
+- `GET /events` 读取小程序对手机状态的动作记录（读取 GPS、传感器、相机、弹窗提示等，最多保留 500 条）
+- `DELETE /events` 清空动作记录
 
 `/state` 大致结构：
 
@@ -123,7 +125,7 @@ curl -X POST localhost:18081/logout
 
 1. `lib/phone.js` 创建并持有一个 `wx` 运行时、原始跑步页实例和手机状态。
 2. `POST /token` 用 token 调 `GetStudentInfoByToken` 拿 `snCode`、学校信息，写入模拟存储。
-3. `POST /location` 更新 GPS 状态，并在跑步页注册了定位回调时直接派发。
+3. `POST /location` 更新 GPS 状态，并在跑步页注册了定位回调时直接派发；跑步期间 shell 还会每秒把当前 GPS 状态补推给页面（如果期间没有新的定位推送），避免页面定位超时。
 4. `GET /route` 用同样的方式加载 `pages/run/index.js` 并等待任务和路线就绪，但不调用 `startRun`；返回任务、路线列表和当前选中的路线下标。
 5. `POST /run` 解析 `../app/app-service.js` 里的 `define(...)` 模块，加载原始 `pages/run/index.js`，调 `onLoad`/`onShow` 初始化任务和路线，再调 `startRun`。
 6. 后续由外部 API 逐点注入 GPS；`POST /run/stop` 调原页面的 `stopRun`，由原逻辑提交 `sunRunExercises` 和 `sunRunExercisesDetail`。
@@ -144,17 +146,6 @@ curl -X POST localhost:18081/logout
 - 壳子直接调用 `stopRun`，绕过 UI 的“未达里程/结束确认”，但服务端仍会按自己的规则判定。
 - 离场保护默认保留；如果注入的坐标不是学校路线，可能触发离场暂停或终止，可用 `offsiteGuard: false` 关闭。
 - 服务默认只监听本机，没有鉴权；对外暴露前自行处理网络和访问控制。
-
-## 自测
-
-不连真实服务，使用仓库里的 mock server：
-
-```sh
-cd shell
-node dev/run-mock.js
-```
-
-脚本会启动 mock 后端和 phone server，通过 `/token`、`/location`、`/run`、`/run/stop` 跑完一次完整提交并断言主成绩成功。
 
 ## 常见报错
 

@@ -27,6 +27,7 @@
 </div>
 
 <div id="notice" class="notice" hidden></div>
+<div id="mpMessages" class="mp-messages" hidden></div>
 
 <!-- 首页：启动 -> 登录 -> 设置 -> 跑步 -> 结算 -->
 <main id="page-home" class="page">
@@ -125,6 +126,14 @@
             </div>
           </div>
         </section>
+        <section class="panel">
+          <h2>跑步数据</h2>
+          <div class="run-metrics">
+            <div class="metric"><span class="metric-label">时间</span><span id="metricTime" class="metric-value">--</span></div>
+            <div class="metric"><span class="metric-label">配速</span><span id="metricPace" class="metric-value">--</span></div>
+            <div class="metric"><span class="metric-label">拟合度</span><span id="metricFit" class="metric-value">--</span></div>
+          </div>
+        </section>
         <section class="panel ops">
           <div class="sub-tabs" id="runTabs">
             <button class="sub-tab active" data-run-tab="simple">简易</button>
@@ -176,6 +185,13 @@
           <summary>原始状态 JSON</summary>
           <pre id="rawState"></pre>
         </details>
+      </section>
+
+      <section class="panel">
+        <h2>小程序动作 <span id="eventCount" class="muted"></span></h2>
+        <p class="hint">小程序读取 GPS、传感器、相机或弹出提示时记录在这里，最多保留 500 条。</p>
+        <div class="buttons"><button id="eventClear" class="ghost">清空记录</button></div>
+        <div id="events" class="events"><p class="muted">暂无动作</p></div>
       </section>
 
     </section>

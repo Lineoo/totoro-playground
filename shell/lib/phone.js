@@ -6,6 +6,7 @@ const { Loader } = require('./loader');
 
 const APP_SERVICE = path.join(__dirname, '../../app/app-service.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const GPS_PUSH_INTERVAL = 1000;
 
 function error(message, status) {
   return Object.assign(new Error(message), { status: status || 400 });
@@ -160,6 +161,7 @@ class Phone {
     this.baseUrl = normalizeBase(o.baseUrl) || DEFAULT_BASE;
     this.page = null;
     this.running = false;
+    this.lastGpsEmitAt = 0;
     this.accelerometer = null;
     this.gyroscope = null;
     this.runtime = createWx({
@@ -186,7 +188,19 @@ class Phone {
     global.Behavior = () => {};
     global.getRegExp = (...args) => new RegExp(...args);
     global.getDate = (...args) => new Date(...args);
+
+    this.gpsTimer = setInterval(() => {
+      this.syncRunning();
+      if (!this.running || this.runtime.locationHandlers.length === 0) return;
+      const now = Date.now();
+      if (now - this.lastGpsEmitAt < GPS_PUSH_INTERVAL) return;
+      this.lastGpsEmitAt = now;
+      this.runtime.emitLocation(this.runtime.state.location);
+    }, GPS_PUSH_INTERVAL);
+    this.gpsTimer.unref?.();
   }
+
+  get events() { return this.runtime.events; }
 
   async setToken(input) {
     const o = input || {};
@@ -219,6 +233,7 @@ class Phone {
   }
 
   logout() {
+    this.syncRunning();
     if (this.running) throw error('正在跑步，不能退出登录', 409);
     const storage = this.runtime.storage;
     for (const key of ['token', 'userInfo', 'schoolBaseUrl', 'schoolCodeBase', 'schoolNameBase']) storage.delete(key);
@@ -243,6 +258,7 @@ class Phone {
     if (!handled && this.page && typeof this.page.handleLocationChange === 'function') {
       this.page.handleLocationChange(location);
     }
+    this.lastGpsEmitAt = Date.now();
     return this.snapshot();
   }
 
@@ -283,7 +299,7 @@ class Phone {
 
   async startRun(input) {
     const o = input || {};
-    if (this.running && this.page && this.page._runHasFinished) this.running = false;
+    this.syncRunning();
     if (this.running) throw error('已经在运行，先调用 POST /run/stop', 409);
     const runType = o.runType === undefined ? 0 : Number(o.runType);
     if (![0, 2, 3].includes(runType)) throw error('runType 只能是 0、2、3');
@@ -361,6 +377,7 @@ class Phone {
   }
 
   async loadRoute(input) {
+    this.syncRunning();
     if (this.running) throw error('正在跑步，不能加载路线', 409);
     const o = input || {};
     const runType = o.runType === undefined || o.runType === null || o.runType === '' ? 0 : Number(o.runType);
@@ -400,6 +417,10 @@ class Phone {
     };
   }
 
+  syncRunning() {
+    if (this.running && this.page && this.page._runHasFinished) this.running = false;
+  }
+
   async stopRun() {
     const page = this.page;
     if (!page) throw error('当前没有运行中的页面');
@@ -432,13 +453,24 @@ class Phone {
   }
 
   snapshot() {
+    this.syncRunning();
     const page = this.page;
     let run = null;
     if (page) {
       const d = page.data || {};
       const task = d.sunrunlimiting || {};
+      const finished = !!page._runHasFinished;
+      const stopping = !!page._isStoppingRun;
+      const paused = !finished && !stopping && d.motion_status === 2;
       run = {
-        active: !page._runHasFinished && !page._isStoppingRun && page.data.motion_status === 1,
+        active: !finished && !stopping && d.motion_status === 1,
+        paused,
+        offsitePaused: !!d.offsiteAutoPaused,
+        offsiteStatus: d.offsiteStatus || '',
+        offsiteTitle: d.offsiteTitle || '',
+        offsiteMessage: d.offsiteMessage || '',
+        offsiteDistance: d.offsiteDistance,
+        offsitePauseRemainText: d.offsitePauseRemainText || '',
         runType: d.runType,
         motion_status: d.motion_status,
         distance_data: d.distance_data,
@@ -449,8 +481,8 @@ class Phone {
         routeReady: !!page._lineLoadDone,
         routeCount: Array.isArray(d.columnsLine) ? d.columnsLine.length : 0,
         task: task.name || task.taskName || task.paperName || null,
-        finished: !!page._runHasFinished,
-        stopping: !!page._isStoppingRun,
+        finished,
+        stopping,
       };
     }
     const camera = this.runtime.state.camera;

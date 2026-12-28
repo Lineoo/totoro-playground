@@ -29,6 +29,13 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `active` | boolean | 是否正在跑步 |
+| `paused` | boolean | 是否处于暂停状态（包括离场自动暂停） |
+| `offsitePaused` | boolean | 是否因离场而暂停 |
+| `offsiteStatus` | string | 离场状态，如 `paused`、`returned`、`ending` |
+| `offsiteTitle` | string | 离场暂停标题 |
+| `offsiteMessage` | string | 离场暂停提示 |
+| `offsiteDistance` | number \| undefined | 距离路线的距离 |
+| `offsitePauseRemainText` | string | 离场暂停倒计时文本，如 `02:00` |
 | `runType` | number | 0 阳光跑任务、2 自由跑、3 自助耐力跑 |
 | `motion_status` | number | 原始页面的运动状态 |
 | `distance_data` | string | 距离 |
@@ -41,6 +48,25 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `task` | string \| null | 任务名 |
 | `finished` | boolean | 是否已结束 |
 | `stopping` | boolean | 是否正在结束或提交 |
+
+### GET `/events`
+
+返回小程序对手机状态的动作记录，最多保留 500 条：
+
+```json
+{
+  "events": [
+    { "at": 1767000000000, "type": "gps", "label": "读取 GPS", "detail": "32.000000, 118.000000" },
+    { "at": 1767000001000, "type": "prompt", "label": "弹窗提示", "detail": "提示 - 当前位置距离路线..." }
+  ]
+}
+```
+
+`type` 为 `gps`、`sensor`、`camera`、`prompt`、`device` 之一。记录包括 `getLocation`、定位监听、传感器监听、拍照、弹窗、轻提示、读取设备信息等动作。
+
+### DELETE `/events`
+
+清空动作记录，返回 `{ "events": [] }`。
 
 ### POST `/token`
 
@@ -68,7 +94,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/location`
 
-设置 GPS，并触发页面已注册的定位回调。
+设置 GPS，并触发页面已注册的定位回调。跑步期间 shell 还有一个每秒检查的时钟：如果这段时间没有新的定位推送且页面注册了定位回调，就把当前 GPS 状态推给页面，避免页面因长时间没有定位而提示信号丢失。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

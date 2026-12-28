@@ -8,10 +8,7 @@
     "totoro-playground-shell": "index.js"
   },
   "scripts": {
-    "start": "node index.js",
-    "mock": "node dev/mock-server.js",
-    "test": "node dev/run-mock.js",
-    "mock:run": "node dev/run-mock.js"
+    "start": "node index.js"
   },
   "engines": {
     "node": ">=18"

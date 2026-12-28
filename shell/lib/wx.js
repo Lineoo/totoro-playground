@@ -55,6 +55,7 @@ function createWx(options) {
   const verbose = !!opt.verbose;
   const baseUrl = (opt.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
   const requests = [];
+  const events = [];
   const locationHandlers = [];
   const locationErrorHandlers = [];
   const accelHandlers = [];
@@ -74,6 +75,10 @@ function createWx(options) {
   }
   function debug(...args) {
     if (verbose && logger && typeof logger.debug === 'function') logger.debug(...args);
+  }
+  function record(type, label, detail) {
+    events.push({ at: Date.now(), type, label, detail: detail === undefined ? '' : String(detail) });
+    if (events.length > 500) events.splice(0, events.length - 500);
   }
 
   function callbackResult(opts, result) {
@@ -186,6 +191,7 @@ function createWx(options) {
       const o = opts || {};
       const loc = Object.assign({ accuracy: 10, altitude: 0, speed: 0 }, state.location);
       if (!loc.accuracy || loc.accuracy <= 0) loc.accuracy = 10;
+      record('gps', '读取 GPS', `${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}`);
       setImmediate(() => {
         if (typeof o.success === 'function') o.success(loc);
         if (typeof o.complete === 'function') o.complete(loc);
@@ -193,6 +199,7 @@ function createWx(options) {
     },
     startLocationUpdateBackground(opts) {
       const o = opts || {};
+      record('gps', '开始后台连续定位', '');
       setImmediate(() => {
         if (typeof o.success === 'function') o.success({ errMsg: 'startLocationUpdateBackground:ok' });
         if (typeof o.complete === 'function') o.complete({});
@@ -200,6 +207,7 @@ function createWx(options) {
     },
     startLocationUpdate(opts) {
       const o = opts || {};
+      record('gps', '开始连续定位', '');
       setImmediate(() => {
         if (typeof o.success === 'function') o.success({ errMsg: 'startLocationUpdate:ok' });
         if (typeof o.complete === 'function') o.complete({});
@@ -207,18 +215,20 @@ function createWx(options) {
     },
     stopLocationUpdate(opts) {
       const o = opts || {};
+      record('gps', '停止连续定位', '');
       setImmediate(() => {
         if (typeof o.success === 'function') o.success({});
         if (typeof o.complete === 'function') o.complete({});
       });
     },
-    onLocationChange(cb) { locationHandlers.push(cb); },
-    offLocationChange() { locationHandlers.length = 0; },
-    onLocationChangeError(cb) { locationErrorHandlers.push(cb); },
-    offLocationChangeError() { locationErrorHandlers.length = 0; },
+    onLocationChange(cb) { record('gps', '监听 GPS', ''); locationHandlers.push(cb); },
+    offLocationChange() { record('gps', '取消监听 GPS', ''); locationHandlers.length = 0; },
+    onLocationChangeError(cb) { record('gps', '监听定位错误', ''); locationErrorHandlers.push(cb); },
+    offLocationChangeError() { record('gps', '取消监听定位错误', ''); locationErrorHandlers.length = 0; },
 
     getSetting(opts) {
       const o = opts || {};
+      record('device', '读取权限设置', '');
       const authSetting = {
         'scope.userLocation': true,
         'scope.userLocationBackground': true,
@@ -234,6 +244,7 @@ function createWx(options) {
     },
     openSetting(opts) {
       const o = opts || {};
+      record('device', '打开权限设置', '');
       setImmediate(() => {
         if (typeof o.success === 'function') o.success({ authSetting: { 'scope.userLocation': true } });
         if (typeof o.complete === 'function') o.complete({});
@@ -241,6 +252,7 @@ function createWx(options) {
     },
 
     getSystemInfoSync() {
+      record('device', '读取设备信息', '');
       return {
         brand: 'Xiaomi',
         model: 'Android Device',
@@ -278,6 +290,7 @@ function createWx(options) {
       return {
         takePhoto(opts) {
           const o = opts || {};
+          record('camera', '拍照', state.camera && state.camera.base64 ? '有照片' : '无照片');
           setImmediate(() => {
             if (state.camera && state.camera.base64) {
               const result = { tempImagePath: CAMERA_PATH };
@@ -296,6 +309,7 @@ function createWx(options) {
       return {
         readFile(opts) {
           const o = opts || {};
+          if (o.filePath === CAMERA_PATH) record('camera', '读取照片文件', o.encoding === 'base64' ? 'base64' : 'binary');
           setImmediate(() => {
             if (o.filePath === CAMERA_PATH && state.camera && state.camera.base64) {
               const data = o.encoding === 'base64'
@@ -319,35 +333,47 @@ function createWx(options) {
     createInnerAudioContext() { return createAudioContext('inner'); },
     setInnerAudioOption(opts) { callbackResult(opts || {}, {}); },
 
-    startAccelerometer(opts) { callbackResult(opts || {}, { errMsg: 'startAccelerometer:ok' }); },
-    stopAccelerometer(opts) { callbackResult(opts || {}, { errMsg: 'stopAccelerometer:ok' }); },
-    onAccelerometerChange(cb) { accelHandlers.push(cb); },
-    offAccelerometerChange() { accelHandlers.length = 0; },
-    startGyroscope(opts) { callbackResult(opts || {}, { errMsg: 'startGyroscope:ok' }); },
-    stopGyroscope(opts) { callbackResult(opts || {}, { errMsg: 'stopGyroscope:ok' }); },
-    onGyroscopeChange(cb) { gyroHandlers.push(cb); },
-    offGyroscopeChange() { gyroHandlers.length = 0; },
+    startAccelerometer(opts) { record('sensor', '开启加速度计', ''); callbackResult(opts || {}, { errMsg: 'startAccelerometer:ok' }); },
+    stopAccelerometer(opts) { record('sensor', '关闭加速度计', ''); callbackResult(opts || {}, { errMsg: 'stopAccelerometer:ok' }); },
+    onAccelerometerChange(cb) { record('sensor', '监听加速度计', ''); accelHandlers.push(cb); },
+    offAccelerometerChange() { record('sensor', '取消监听加速度计', ''); accelHandlers.length = 0; },
+    startGyroscope(opts) { record('sensor', '开启陀螺仪', ''); callbackResult(opts || {}, { errMsg: 'startGyroscope:ok' }); },
+    stopGyroscope(opts) { record('sensor', '关闭陀螺仪', ''); callbackResult(opts || {}, { errMsg: 'stopGyroscope:ok' }); },
+    onGyroscopeChange(cb) { record('sensor', '监听陀螺仪', ''); gyroHandlers.push(cb); },
+    offGyroscopeChange() { record('sensor', '取消监听陀螺仪', ''); gyroHandlers.length = 0; },
 
     getScreenBrightness(opts) {
       const o = opts || {};
+      record('device', '读取屏幕亮度', '');
       setImmediate(() => {
         if (typeof o.success === 'function') o.success({ value: 100 });
         if (typeof o.complete === 'function') o.complete({});
       });
     },
-    setScreenBrightness(opts) { callbackResult(opts || {}, {}); },
-    setKeepScreenOn(opts) { callbackResult(opts || {}, {}); },
-    vibrateShort(opts) { callbackResult(opts || {}, {}); },
-    vibrateLong(opts) { callbackResult(opts || {}, {}); },
+    setScreenBrightness(opts) {
+      record('device', '设置屏幕亮度', (opts || {}).value === undefined ? '' : (opts || {}).value);
+      callbackResult(opts || {}, {});
+    },
+    setKeepScreenOn(opts) {
+      record('device', '保持屏幕常亮', (opts || {}).keepScreenOn ? '开' : '关');
+      callbackResult(opts || {}, {});
+    },
+    vibrateShort(opts) { record('device', '短振动', ''); callbackResult(opts || {}, {}); },
+    vibrateLong(opts) { record('device', '长振动', ''); callbackResult(opts || {}, {}); },
 
-    showLoading(opts) { debug('[loading]', (opts || {}).title || ''); },
+    showLoading(opts) {
+      record('prompt', '加载提示', (opts || {}).title || '');
+      debug('[loading]', (opts || {}).title || '');
+    },
     hideLoading() {},
     showToast(opts) {
       const o = opts || {};
+      record('prompt', '轻提示', o.title || '');
       debug('[toast]', o.title || '');
     },
     showModal(opts) {
       const o = opts || {};
+      record('prompt', '弹窗提示', [o.title, o.content].filter(Boolean).join(' - ').replace(/\s+/g, ' '));
       log(`[modal] ${o.title || ''}${o.content ? ' - ' + String(o.content).replace(/\s+/g, ' ') : ''}`);
       state.lastModal = { title: o.title || '', content: o.content || '', confirmText: o.confirmText || '', cancelText: o.cancelText || '' };
       const decision = typeof opt.modalDecider === 'function' ? opt.modalDecider(o) : { confirm: true, cancel: false };
@@ -388,19 +414,28 @@ function createWx(options) {
     state.location = Object.assign({ accuracy: 10 }, loc);
     const handlers = locationHandlers.slice();
     if (handlers.length === 0) return false;
+    record('gps', '收到 GPS 位置', `${state.location.latitude.toFixed(6)}, ${state.location.longitude.toFixed(6)}`);
     for (const cb of handlers) {
       try { cb(state.location); } catch (e) { logger.error && logger.error('[location handler]', e); }
     }
     return true;
   }
 
-  function emitAccelerometer(data) { for (const cb of accelHandlers.slice()) cb(data); }
-  function emitGyroscope(data) { for (const cb of gyroHandlers.slice()) cb(data); }
+  function emitAccelerometer(data) {
+    if (accelHandlers.length === 0) return;
+    record('sensor', '收到加速度', `x=${data.x} y=${data.y} z=${data.z}`);
+    for (const cb of accelHandlers.slice()) cb(data);
+  }
+  function emitGyroscope(data) {
+    if (gyroHandlers.length === 0) return;
+    record('sensor', '收到陀螺仪', `x=${data.x} y=${data.y} z=${data.z}`);
+    for (const cb of gyroHandlers.slice()) cb(data);
+  }
   function setCamera(photo) { state.camera = photo && photo.base64 ? { base64: String(photo.base64) } : null; }
 
   function pending() { return state.pending; }
 
-  return { wx, storage, state, requests, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers };
+  return { wx, storage, state, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers };
 }
 
 module.exports = { createWx, DEFAULT_BASE, clone, CAMERA_PATH };

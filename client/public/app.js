@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' };
 
 let lastState = '';
+let lastEvents = '';
 let lastBackend = '';
 let lastBackendState = '';
 let lastServices = '';
@@ -15,6 +16,7 @@ let tab = 'home';
 let step = 0;
 let runTab = 'simple';
 let runActive = false;
+let runPaused = false;
 let runStopping = false;
 let webConnected = true;
 let shellConnected = false;
@@ -30,6 +32,10 @@ let routeQueued = false;
 let routeData = null;
 const JOY_SPEED = 3;
 const joy = { x: 0, y: 0, active: false, timer: null, pos: null, lastAt: 0 };
+let mpRunActive = false;
+let mpBaseline = Infinity;
+let mpPrompts = [];
+const mpKeys = new Set();
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mono = (v) => `<code>${esc(v)}</code>`;
@@ -69,6 +75,7 @@ function renderStatus() {
   else {
     items.push([loggedIn ? 'ok' : 'bad', loggedIn ? '已登录' : '未登录']);
     if (runActive) items.push(['warn', '跑步中']);
+    else if (runPaused) items.push(['warn', '跑步暂停']);
   }
   $('statuses').innerHTML = items.map(([kind, text]) => `<span class="status-pill ${kind}">${esc(text)}</span>`).join('');
 }
@@ -86,23 +93,27 @@ function stateHtml(s) {
   const r = s.run;
   const runBadges = r
     ? [
-        badge(r.active ? '运行中' : '未运行', r.active ? 'ok' : 'muted'),
+        badge(r.active ? '运行中' : (r.paused ? '已暂停' : '未运行'), r.active ? 'ok' : (r.paused ? 'warn' : 'muted')),
         r.stopping ? badge('提交中', 'warn') : '',
         r.finished ? badge('已结束', 'info') : '',
       ].join('')
     : '';
+  const runRows = r ? [
+    ['任务', esc(r.task || '无')],
+    ['runType', esc((r.runType ?? '-') + (RUN_TYPES[r.runType] ? ' ' + RUN_TYPES[r.runType] : ''))],
+    ['motion', esc(r.motion_status)],
+    ['距离', mono(r.distance_data)],
+    ['时间', mono(r.time_data)],
+    ['速度', mono(r.speed_data)],
+    ['fitDegree', esc(r.fitDegree)],
+    ['scantronId', esc(r.scantronId || '无')],
+    ['路线', r.routeReady ? badge(r.routeCount + ' 条', 'ok') : badge('未就绪', 'muted')],
+  ] : [];
+  if (r && r.paused) runRows.push(['暂停', esc(r.offsiteTitle || (r.offsitePaused ? '离场暂停' : '已暂停'))]);
+  if (r && r.offsiteMessage) runRows.push(['离场', esc(r.offsiteMessage)]);
+  if (r && r.offsitePaused && r.offsitePauseRemainText) runRows.push(['倒计时', mono(r.offsitePauseRemainText)]);
   const runHtml = r
-    ? runBadges + kv([
-        ['任务', esc(r.task || '无')],
-        ['runType', esc((r.runType ?? '-') + (RUN_TYPES[r.runType] ? ' ' + RUN_TYPES[r.runType] : ''))],
-        ['motion', esc(r.motion_status)],
-        ['距离', mono(r.distance_data)],
-        ['时间', mono(r.time_data)],
-        ['速度', mono(r.speed_data)],
-        ['fitDegree', esc(r.fitDegree)],
-        ['scantronId', esc(r.scantronId || '无')],
-        ['路线', r.routeReady ? badge(r.routeCount + ' 条', 'ok') : badge('未就绪', 'muted')],
-      ])
+    ? runBadges + kv(runRows)
     : '<p class="muted">还没加载跑步页。先设置登录态，再开始跑步。</p>';
 
   const subRow = (name, sub) => {
@@ -154,13 +165,21 @@ function renderState(state) {
   shellConnected = true;
   loggedIn = !!(state.token || state.userInfo);
   runActive = !!(state.run && state.run.active);
+  runPaused = !!(state.run && state.run.paused);
   runStopping = !!(state.run && state.run.stopping);
+  const inRun = runActive || runPaused || runStopping;
+  if (inRun && !mpRunActive) beginMpRun();
+  else if (!inRun && mpRunActive) mpRunActive = false;
   const sig = JSON.stringify(state);
   if (sig !== lastState) {
     lastState = sig;
     $('status').innerHTML = stateHtml(state);
     $('rawState').textContent = JSON.stringify(state, null, 2);
     $('loginState').innerHTML = loginStateHtml(state);
+    const run = state.run || {};
+    $('metricTime').textContent = run.time_data ?? '--';
+    $('metricPace').textContent = run.speed_data ?? '--';
+    $('metricFit').textContent = run.fitDegree ?? '--';
     setMapLocation(state.location || {});
   }
   updateControls();
@@ -183,6 +202,67 @@ function receivedHtml(requests) {
       <pre>${esc(payload)}</pre>
     </details>`;
   }).join('');
+}
+
+const EVENT_KINDS = { gps: 'info', sensor: 'info', camera: 'warn', prompt: 'warn' };
+
+function eventsHtml(events) {
+  const list = events.slice(-100).reverse();
+  if (!list.length) return '<p class="muted">暂无动作</p>';
+  return list.map((ev) => `<div class="event">
+    <span class="t">${esc(fmtTime(ev.at))}</span>
+    ${badge(ev.label || ev.type, EVENT_KINDS[ev.type] || '')}
+    ${ev.detail ? `<span class="detail">${esc(ev.detail)}</span>` : ''}
+  </div>`).join('');
+}
+
+function beginMpRun() {
+  mpRunActive = true;
+  mpBaseline = Date.now();
+  mpPrompts = [];
+  mpKeys.clear();
+  renderMpMessages();
+}
+
+function renderMpMessages() {
+  const box = $('mpMessages');
+  if (!box) return;
+  const now = Date.now();
+  const visible = mpPrompts.filter((p) => p.modal || now - p.at < 4000);
+  const show = visible.length > 0;
+  box.hidden = !show;
+  if (!show) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = visible.slice(-6).reverse().map((p) => `<div class="mp-msg ${p.modal ? 'modal' : 'toast'}">
+    <div class="mp-head">
+      <span class="mp-kind">${esc(p.label)}</span>
+      <span class="mp-time">${esc(fmtTime(p.at))}</span>
+      <button class="mp-close" data-mp-close="${esc(p.key)}" title="关闭">×</button>
+    </div>
+    <div class="mp-text">${esc(p.detail)}</div>
+  </div>`).join('');
+}
+
+function processPromptEvents(events) {
+  if (Number.isFinite(mpBaseline)) {
+    for (const ev of events) {
+      if (ev.type !== 'prompt' || ev.at < mpBaseline) continue;
+      const key = `${ev.at}|${ev.label}|${ev.detail}`;
+      if (mpKeys.has(key)) continue;
+      mpKeys.add(key);
+      mpPrompts.push({
+        key,
+        at: ev.at,
+        label: ev.label || '提示',
+        detail: ev.detail || '',
+        modal: ev.label === '弹窗提示',
+      });
+    }
+    if (mpPrompts.length > 30) mpPrompts = mpPrompts.slice(-30);
+  }
+  renderMpMessages();
 }
 
 function backendStateHtml(data) {
@@ -327,9 +407,29 @@ async function refreshState() {
     shellConnected = false;
     loggedIn = false;
     runActive = false;
+    runPaused = false;
     runStopping = false;
+    mpRunActive = false;
     $('loginState').innerHTML = `<span class="muted">${e && e.web ? 'Web UI 未连接' : 'Shell 未连接'}</span>`;
     updateControls();
+  }
+}
+
+async function refreshEvents() {
+  try {
+    const data = await api('/api/shell/events');
+    const events = data.events || [];
+    processPromptEvents(events);
+    $('eventCount').textContent = events.length + ' 条';
+    const sig = JSON.stringify(events);
+    if (sig === lastEvents) return;
+    lastEvents = sig;
+    $('events').innerHTML = eventsHtml(events);
+  } catch (e) {
+    if (e && e.web) webConnected = false;
+    lastEvents = '';
+    $('eventCount').textContent = '不可用';
+    $('events').innerHTML = `<p class="muted">无法读取动作记录: ${esc(e.message)}</p>`;
   }
 }
 
@@ -338,7 +438,7 @@ async function load(force) {
   if (!force && (!($('autoRefresh').checked) || document.hidden)) return;
   loading = true;
   try {
-    await Promise.all([refreshState(), refreshBackend(), refreshServices()]);
+    await Promise.all([refreshState(), refreshEvents(), refreshBackend(), refreshServices()]);
   } catch (e) {
     if (e && e.web) webConnected = false;
     updateControls();
@@ -416,7 +516,7 @@ async function runAction(action) {
   }
   if (action === 'clearCamera') return { path: '/camera', method: 'DELETE', done: '照片已清空' };
   if (action === 'run' || action === 'startRun') {
-    if (action === 'startRun' && runActive) return { step: 3 };
+    if (action === 'startRun' && (runActive || runPaused || runStopping)) return { step: 3 };
     const runType = Number(action === 'startRun' ? $('runMode').value : $('runType').value);
     const body = {
       runType,
@@ -438,18 +538,19 @@ async function runAction(action) {
 }
 
 function updateControls() {
-  $('startRunBtn').textContent = runActive ? '继续跑步' : '开始跑步';
+  const inRun = runActive || runPaused;
+  $('startRunBtn').textContent = inRun ? '继续跑步' : '开始跑步';
   $('startRunBtn').disabled = !shellConnected || !loggedIn;
-  $('runStopBtn').disabled = !runActive || runStopping;
+  $('runStopBtn').disabled = !inRun || runStopping;
   $('runStopBtn').hidden = runTab === 'auto';
   $('loginBtn').hidden = loggedIn;
   $('loginBtn').disabled = !shellConnected;
   $('logoutBtn').hidden = !loggedIn;
-  $('logoutBtn').disabled = !shellConnected || runActive;
+  $('logoutBtn').disabled = !shellConnected || inRun || runStopping;
   for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'randomTokenBtn']) $(id).disabled = loggedIn;
   const joyEl = $('joystick');
-  if (joyEl) joyEl.classList.toggle('disabled', !runActive);
-  if (!runActive && joy.active) stopJoystick();
+  if (joyEl) joyEl.classList.toggle('disabled', !inRun);
+  if (!inRun && joy.active) stopJoystick();
   else if (!joy.active) updateJoystickInfo();
   renderStatus();
 }
@@ -644,7 +745,11 @@ function updateJoystickInfo() {
   const speedEl = $('joystickSpeed');
   if (speedEl) speedEl.textContent = (JOY_SPEED * Math.min(1, Math.hypot(joy.x, joy.y))).toFixed(1) + ' m/s';
   const hint = $('joystickHint');
-  if (hint) hint.textContent = runActive ? '拖动摇杆控制方向，松开停止。' : '开始跑步后拖动摇杆，按跑步速度移动 GPS。';
+  if (hint) {
+    hint.textContent = runActive
+      ? '拖动摇杆控制方向，松开停止。'
+      : (runPaused ? '已暂停，可拖动摇杆沿路线移动恢复跑步。' : '开始跑步后拖动摇杆，按跑步速度移动 GPS。');
+  }
 }
 
 function setJoystickFromEvent(event) {
@@ -677,7 +782,7 @@ function stopJoystick() {
 
 async function joyTick() {
   if (!joy.active) return;
-  if (!runActive || tab !== 'home' || step !== 3 || runTab !== 'simple') { stopJoystick(); return; }
+  if ((!runActive && !runPaused) || tab !== 'home' || step !== 3 || runTab !== 'simple') { stopJoystick(); return; }
   const v = joystickVector();
   const now = Date.now();
   const dt = Math.max(0.1, Math.min(2, (now - joy.lastAt) / 1000));
@@ -708,7 +813,7 @@ async function joyTick() {
 
 function startJoystick(event) {
   if (event.button !== undefined && event.button !== 0) return;
-  if (!runActive) { notice('先开始跑步，再使用摇杆', 'err'); return; }
+  if (!runActive && !runPaused) { notice('先开始跑步，再使用摇杆', 'err'); return; }
   if (!shellConnected) { notice('Shell 未连接', 'err'); return; }
   event.preventDefault();
   const el = $('joystick');
@@ -730,6 +835,7 @@ function showTab(name) {
     page.hidden = page.id !== 'page-' + name;
   }
   if (name === 'home' && mapView) requestAnimationFrame(() => mapView.invalidateSize());
+  renderMpMessages();
 }
 
 function showStep(index) {
@@ -750,6 +856,7 @@ function showStep(index) {
       if (step === 2) refreshRoute(true);
     });
   }
+  renderMpMessages();
 }
 
 document.addEventListener('click', async (event) => {
@@ -768,6 +875,7 @@ document.addEventListener('click', async (event) => {
     return;
   }
 
+  if (spec.path === '/run') beginMpRun();
   setBusy(btn, true);
   try {
     const result = await api('/api/shell' + spec.path, {
@@ -783,6 +891,7 @@ document.addEventListener('click', async (event) => {
     if (spec.path === '/location' && tab === 'home' && step === 2) await refreshRoute(false);
   } catch (e) {
     notice(e.message, 'err');
+    if (spec.path === '/run') mpRunActive = false;
     if (e && e.web) {
       webConnected = false;
       updateControls();
@@ -923,7 +1032,7 @@ $('backendRefresh').addEventListener('click', async () => {
 });
 
 $('backendReset').addEventListener('click', async () => {
-  const message = runActive ? '当前正在跑步，重置后端状态会让本次跑步无法提交，继续？' : '重置仿真后端状态？';
+  const message = (runActive || runPaused) ? '当前正在跑步，重置后端状态会让本次跑步无法提交，继续？' : '重置仿真后端状态？';
   if (!confirm(message)) return;
   try {
     await api('/api/backend/state', { method: 'DELETE' });
@@ -932,6 +1041,27 @@ $('backendReset').addEventListener('click', async () => {
   } catch (e) {
     notice(e.message, 'err');
   }
+});
+
+$('eventClear').addEventListener('click', async () => {
+  try {
+    await api('/api/shell/events', { method: 'DELETE' });
+    lastEvents = '';
+    mpPrompts = [];
+    mpKeys.clear();
+    renderMpMessages();
+    await refreshEvents();
+    notice('动作记录已清空', 'ok');
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+});
+
+$('mpMessages').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-mp-close]');
+  if (!btn) return;
+  mpPrompts = mpPrompts.filter((p) => p.key !== btn.dataset.mpClose);
+  renderMpMessages();
 });
 
 document.addEventListener('visibilitychange', () => {
