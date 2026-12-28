@@ -8,6 +8,7 @@ let lastBackendState = '';
 let lastServices = '';
 let config = {};
 let loading = false;
+let grabBusy = false;
 const TAB_NOTES = {
   advanced: '高级操作面板尚未实现。',
   auto: '自动化面板尚未实现。',
@@ -462,15 +463,20 @@ async function readBase64(file) {
   return comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
 }
 
+function tokenLoginBody(token) {
+  const body = { token };
+  const baseUrl = $('baseUrl').value.trim();
+  const schoolCode = $('schoolCode').value.trim();
+  if (baseUrl) body.baseUrl = baseUrl;
+  if (schoolCode) body.schoolCode = schoolCode;
+  return body;
+}
+
 async function runAction(action) {
   if (action === 'token') {
     const token = $('token').value.trim();
     if (!token) throw new Error('token 不能为空');
-    const body = { token };
-    const baseUrl = $('baseUrl').value.trim();
-    const schoolCode = $('schoolCode').value.trim();
-    if (baseUrl) body.baseUrl = baseUrl;
-    if (schoolCode) body.schoolCode = schoolCode;
+    const body = tokenLoginBody(token);
     const raw = $('userInfo').value.trim();
     if (raw) {
       try { body.userInfo = JSON.parse(raw); } catch (e) { throw new Error('userInfo 不是合法 JSON'); }
@@ -548,6 +554,7 @@ function updateControls() {
   $('logoutBtn').hidden = !loggedIn;
   $('logoutBtn').disabled = !shellConnected || inRun || runStopping;
   for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'randomTokenBtn']) $(id).disabled = loggedIn;
+  $('grabTokenBtn').disabled = loggedIn || grabBusy || !shellConnected;
   const joyEl = $('joystick');
   if (joyEl) joyEl.classList.toggle('disabled', !inRun);
   if (!inRun && joy.active) stopJoystick();
@@ -992,6 +999,56 @@ $('randomTokenBtn').addEventListener('click', () => {
   $('token').value = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   notice('已生成随机 token', 'ok');
 });
+
+const GRAB_HINTS = {
+  NO_PROCESS: '未找到微信小程序进程：请先打开微信并进入「龙猫体育锻炼」小程序，保持窗口开着，再试一次',
+  NO_PERMISSION: '读取微信进程内存被拒绝。请在终端临时执行 sudo sysctl kernel.yama.ptrace_scope=0 后重试，完成后改回 1',
+  NO_TOKEN: '微信进程里没找到 token：请在小程序里点开任意页面触发一次请求后重试，并保持窗口开着',
+  SCAN_FAILED: '扫描失败',
+  UNSUPPORTED: '当前平台不支持内存扫描（仅 Linux），请手动粘贴 token',
+};
+
+async function grabToken() {
+  if (grabBusy || !shellConnected) return;
+  grabBusy = true;
+  const btn = $('grabTokenBtn');
+  const label = btn.textContent;
+  btn.textContent = '扫描中...';
+  updateControls();
+  try {
+    const scan = await api('/api/token-scan', { method: 'POST' });
+    if (scan.error) {
+      throw new Error((GRAB_HINTS[scan.error] || '扫描失败') + (scan.error === 'SCAN_FAILED' && scan.detail ? '：' + scan.detail : ''));
+    }
+    let last = '';
+    for (let i = 0; i < scan.tokens.length; i++) {
+      try {
+        const result = await api('/api/shell/token', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(tokenLoginBody(scan.tokens[i])),
+        });
+        $('token').value = scan.tokens[i];
+        renderState(result);
+        notice(`已获取 token 并登录（候选 ${scan.tokens.length} 个，第 ${i + 1} 个有效）`, 'ok');
+        await load(true);
+        showStep(2);
+        return;
+      } catch (e) {
+        last = e.message;
+      }
+    }
+    throw new Error(`扫到 ${scan.tokens.length} 个候选，但都没通过登录验证：${last}（可能是内存里残留的旧 token，请在小程序里重新登录后重试）`);
+  } catch (e) {
+    notice(e.message, 'err');
+  } finally {
+    grabBusy = false;
+    btn.textContent = label;
+    updateControls();
+  }
+}
+
+$('grabTokenBtn').addEventListener('click', grabToken);
 
 $('simStartBtn').addEventListener('click', async () => {
   const btn = $('simStartBtn');

@@ -447,6 +447,22 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 网页用这个地址做“仿真启动”：会启动 `backend`，并在启动 `shell` 时把 `backend` 作为 `--base-url` 传入，覆盖 shell 的学校后端。
 
+### POST `/api/token-scan`
+
+只读扫描本机微信 WMPF 进程内存，返回形似 `WXXCX` + base64 的 token 候选。仅 Linux 支持，且只接受本机请求。
+
+```json
+{ "tokens": ["WXXCX..."], "error": "", "detail": "", "processes": 1, "bytesRead": 9768704 }
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `error` | `""` 表示扫到候选；`NO_PROCESS` 没有微信小程序进程；`NO_PERMISSION` 读 `/proc/<pid>/mem` 被拒（需临时 `sudo sysctl kernel.yama.ptrace_scope=0`）；`NO_TOKEN` 进程在但没有 token；`SCAN_FAILED` 其它失败；`UNSUPPORTED` 非 Linux |
+| `tokens` | token 候选，最多 12 个；网页会逐个 POST 到 `/api/shell/token` 验证，取第一个有效候选 |
+| `detail` | 失败细节 |
+| `processes` | 找到的待扫描 WMPF 进程数 |
+| `bytesRead` | 实际读取的字节数 |
+
 ### GET `/api/services`
 
 返回 `shell` 和 `backend` 的运行状态：
@@ -472,7 +488,7 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 只有 `local` 为 `true` 时才能启动。手动启动的外部服务 `owned=false`、`running=true`。
 
-### POST `/api/services/<service>>/start`
+### POST `/api/services/<service>/start`
 
 启动本机服务，`<service>` 为 `shell` 或 `backend`。启动 shell 时可在请求体传 `{ "baseUrl": "http://127.0.0.1:18080" }`，会作为 `--base-url` 传给 shell；backend 忽略该字段。等待服务可访问后返回 `{ "service": ..., "services": ... }`，其中 `service` 是刚操作的服务状态，`services` 是全部状态，字段同 `GET /api/services`。已在运行返回 `409`，地址不是可管理的本机 HTTP 地址返回 `400`，未知服务返回 `404`，启动失败或等待超时返回 `502`。启动失败时会清理刚拉起的进程。
 

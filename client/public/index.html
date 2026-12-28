@@ -52,10 +52,11 @@
   <section class="step" data-step="1" hidden>
     <div class="center-card">
       <h2>输入 Token</h2>
-      <p class="hint">填入 token，获取学生信息并写入登录态。</p>
+      <p class="hint">填入 token，或从本机微信进程内存抓取，获取学生信息并写入登录态。</p>
       <label>token<input id="token" type="text" autocomplete="off" placeholder="粘贴 token"></label>
       <div id="loginState" class="login-state"><span class="muted">尚未登录</span></div>
       <div class="buttons center">
+        <button id="grabTokenBtn" class="ghost">一键获取 token</button>
         <button id="loginBtn" data-action="token" data-goto-step="2">登录</button>
         <button id="randomTokenBtn" class="ghost">随机 token</button>
         <button id="logoutBtn" data-action="logout" hidden>退出登录</button>

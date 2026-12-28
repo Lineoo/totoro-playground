@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { scanTokens } = require('./tokenScan');
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -31,7 +32,14 @@ function usage() {
 
 网页里的 /api/shell/* 会去掉 /api/shell 后转发到 shell。
 /api/backend/* 转发到仿真后端的 /_debug/*。
-/api/services 可以查看、启动、停止本机的 shell 和仿真后端。`);
+/api/services 可以查看、启动、停止本机的 shell 和仿真后端。
+/api/token-scan 只读扫描本机微信进程内存，返回 WXXCX token 候选（仅 Linux）。`);
+}
+
+function isLocalRequest(req) {
+  const ip = String(req.socket && req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (ip === '127.0.0.1' || ip === '::1') return true;
+  return !ip && /^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(String(req.headers.host || ''));
 }
 
 function parseArgs(argv) {
@@ -265,6 +273,11 @@ function createServer(shell, backend) {
 
       if (pathname === '/api/config' && req.method === 'GET') {
         return send(res, 200, { shell, backend });
+      }
+
+      if (pathname === '/api/token-scan' && req.method === 'POST') {
+        if (!isLocalRequest(req)) return send(res, 403, { error: 'token 扫描仅允许本机访问' });
+        return send(res, 200, await scanTokens());
       }
 
       if (pathname === '/api/services' && req.method === 'GET') {

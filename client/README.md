@@ -26,7 +26,7 @@ shell 和仿真后端可以在页面里启动和停止；要求它们的地址�
 
 - **首页**：启动、登录、设置、跑步、结算五步流程，顶部进度条可点击切换
   - 启动：启动/停止 shell，启动成功后进入登录；shell 已在运行时按钮变为停止。“仿真启动”会同时启动 backend，并用 backend 地址覆盖 shell 的 baseUrl
-  - 登录：居中输入 token，可点“随机 token”生成占位 token，登录成功后进入设置并锁定登录输入，可退出登录；高级选项可填 baseUrl、schoolCode 或 userInfo，其中 baseUrl 会覆盖 shell 当前后端
+  - 登录：居中输入 token，也可点“一键获取 token”只读扫描本机微信小程序进程内存抓取 token 并逐个通过 shell 登录验证，可点“随机 token”生成占位 token；登录成功后进入设置并锁定登录输入，可退出登录；高级选项可填 baseUrl、schoolCode 或 userInfo，其中 baseUrl 会覆盖 shell 当前后端
   - 设置：与跑步页共用左侧地图；进入时从 shell 获取当前任务和路线并渲染。可用“浏览器定位”或直接点击地图设置位置，两种方式都会把 GPS 直接发送给 shell 并重新获取路线；右侧可以选择路线和跑步模式（0 阳光跑任务、2 自由跑、3 自助耐力跑），下方“开始跑步”会把所选模式和路线发给 shell 并进入跑步页，跑步中显示“继续跑步”。定位缺失或离路线太远时，错误提示会带上页面最后一次弹窗内容
   - 跑步：左侧地图显示当前模拟定位（可拖动、缩放、回到定位），可在卫星图（高德）与街道图（OpenStreetMap）之间切换；右侧上方是陀螺仪/加速度计图表占位，下面显示时间、配速、拟合度三项跑步数据，再下面是简易/高级/自动化三个操作标签。简易模式是方向摇杆，拖动摇杆后每秒按摇杆方向和跑步速度（最大 3 m/s）向 shell 发送新 GPS，松开或离开跑步页停止；高级和自动化仍为占位。离场暂停时仍保持跑步锁定，摇杆可用于沿路线移动恢复跑步；面板下方“结束并提交”在非跑步状态下禁用
   - 结算：占位
@@ -43,7 +43,8 @@ shell 和仿真后端可以在页面里启动和停止；要求它们的地址�
 
 ## 实现
 
-- `index.js`：静态文件服务（含从 `node_modules/leaflet/dist` 提供 Leaflet）+ 服务进程管理 + `/api/shell/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
+- `index.js`：静态文件服务（含从 `node_modules/leaflet/dist` 提供 Leaflet）+ 服务进程管理 + `/api/shell/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*` + 本机 token 内存扫描接口 `/api/token-scan`，默认只监听本机
+- `tokenScan.js`：Linux 下只读扫描微信 WMPF 进程（`WeChatAppEx` / `WeChatAppEx.bin`）的 `/proc/<pid>/mem` 找 `WXXCX` token 候选；不写内存、不打印 token。默认 `ptrace_scope=1` 时会提示权限不足，按页面提示临时降到 0 后重试
 - `public/`：原生 HTML/CSS/JS，无构建步骤；地图用 Leaflet，加载高德卫星瓦片和 OpenStreetMap 街道瓦片
 - 页面不直接跨域请求 shell，也不需要改 shell 的 CORS
 - shell、backend 和服务管理接口与字段说明见 [docs/api.md](../docs/api.md)
