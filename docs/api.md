@@ -154,7 +154,7 @@ curl $B/requests
 学生信息、任务路线、`scantronId` 都是固定值。未列出的路径统一返回：
 
 ```json
-{ "status": "00", "code": 0, "msg": "remote: <路径>" }
+{ "status": "00", "code": 0, "msg": "backend: <路径>" }
 ```
 
 ### GET /_debug/requests
@@ -229,6 +229,39 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 网页用这个地址显示当前连接目标。登录态区域的“填入仿真后端”按钮会把 `backend` 填进 `POST /token` 的 `baseUrl`。
 
+### GET /api/services
+
+返回 `shell` 和 `backend` 的运行状态：
+
+```json
+{
+  "services": {
+    "shell": { "name": "shell", "url": "http://127.0.0.1:18081", "local": true, "owned": true, "running": true, "pid": 12345, "error": null },
+    "backend": { "name": "backend", "url": "http://127.0.0.1:18080", "local": true, "owned": false, "running": false, "pid": null, "error": null }
+  }
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `name` | string | 服务名 |
+| `url` | string | 配置的地址 |
+| `local` | boolean | 是否是可管理的本机 HTTP 地址 |
+| `owned` | boolean | 进程是否由 client 启动 |
+| `running` | boolean | 是否在运行，综合进程存活和 HTTP 探测结果 |
+| `pid` | number \| null | 子进程 PID，外部启动时为 `null` |
+| `error` | string \| null | 最近一次错误，运行中时为 `null` |
+
+只有 `local` 为 `true` 时才能启动。手动启动的外部服务 `owned=false`、`running=true`。
+
+### POST /api/services/<service>/start
+
+启动本机服务，`<service>` 为 `shell` 或 `backend`。等待服务可访问后返回 `{ "service": ..., "services": ... }`，其中 `service` 是刚操作的服务状态，`services` 是全部状态，字段同 `GET /api/services`。已在运行返回 `409`，地址不是可管理的本机 HTTP 地址返回 `400`，未知服务返回 `404`，启动失败或等待超时返回 `502`。启动失败时会清理刚拉起的进程。
+
+### POST /api/services/<service>/stop
+
+停止由 client 启动的服务，返回格式同 `POST /api/services/<service>/start`。服务由外部启动或本来就没有运行时也返回 `200`，且不会终止外部进程。
+
 ### /api/shell/* 转发到 shell
 
 请求 `http://127.0.0.1:18082/api/shell/<路径>` 会去掉 `/api/shell` 前缀，转发到 shell 的 `/<路径>`。例如：
@@ -250,17 +283,26 @@ DELETE /api/backend/requests -> DELETE http://127.0.0.1:18080/_debug/requests
 
 页面“仿真后端”面板读取的就是这条接口。
 
-# 联调流程 #
-
-启动三个服务：
+### *调用示例*
 
 ```sh
-cd remote && node index.js
-cd shell  && node index.js --base-url http://127.0.0.1:18080
+C=http://127.0.0.1:18082
+
+curl $C/api/services
+curl -X POST $C/api/services/backend/start
+curl -X POST $C/api/services/shell/start
+curl -X POST $C/api/services/shell/stop
+```
+
+# 联调流程 #
+
+启动 client：
+
+```sh
 cd client && node index.js
 ```
 
-打开 `http://127.0.0.1:18082`：
+打开 `http://127.0.0.1:18082`，在“服务”面板启动 `backend` 和 `shell`（也可以手动先启动它们）：
 
 1. 在“登录态”里填 token，点“填入仿真后端”，再点“设置登录态”。
 2. 注入定位，开始跑步，逐点更新定位，结束后提交。

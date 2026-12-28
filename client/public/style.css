@@ -127,6 +127,12 @@ code { background: #f4efe4; border-radius: 4px; padding: 1px 4px; overflow-wrap:
 .subs { display: flex; flex-direction: column; gap: 5px; }
 .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
 
+.service { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.service:last-child { border-bottom: 0; padding-bottom: 0; }
+.service-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
+.service-name { font-weight: 600; }
+.service .buttons { margin-top: 6px; }
+
 .raw { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; }
 .raw summary, .more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .raw pre { max-height: 300px; overflow: auto; }

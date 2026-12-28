@@ -2,6 +2,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -21,7 +22,8 @@ function usage() {
   --help            显示本帮助
 
 网页里的 /api/shell/* 会去掉 /api/shell 后转发到 shell。
-/api/backend/* 转发到仿真后端的 /_debug/*。`);
+/api/backend/* 转发到仿真后端的 /_debug/*。
+/api/services 可以查看、启动、停止本机的 shell 和仿真后端。`);
 }
 
 function parseArgs(argv) {
@@ -74,8 +76,138 @@ function readBody(req, limit) {
   });
 }
 
+function localTarget(url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return null; }
+  if (u.protocol !== 'http:' || (u.pathname !== '/' && u.pathname !== '')) return null;
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host)) return null;
+  return { host: host === 'localhost' ? '127.0.0.1' : host, port: Number(u.port || 80) };
+}
+
+function createManager(shell, backend) {
+  const entries = new Map();
+  for (const def of [
+    { key: 'shell', url: shell, script: path.join(__dirname, '..', 'shell', 'index.js'), health: '/state' },
+    { key: 'backend', url: backend, script: path.join(__dirname, '..', 'backend', 'index.js'), health: '/_debug/requests' },
+  ]) {
+    entries.set(def.key, { ...def, target: localTarget(def.url), child: null, alive: false, stopping: false, error: null });
+  }
+
+  function entry(key) {
+    const e = entries.get(key);
+    if (!e) throw Object.assign(new Error('没有这个服务: ' + key), { status: 404 });
+    return e;
+  }
+
+  async function reachable(e) {
+    try {
+      await fetch(e.url + e.health, { signal: AbortSignal.timeout(500) });
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function waitExit(child, ms) {
+    return new Promise((resolve) => {
+      let timer;
+      const done = () => { clearTimeout(timer); child.removeListener('exit', done); resolve(true); };
+      timer = setTimeout(() => { child.removeListener('exit', done); resolve(false); }, ms);
+      child.once('exit', done);
+    });
+  }
+
+  async function waitReady(e) {
+    const end = Date.now() + 5000;
+    while (Date.now() < end) {
+      if (!e.alive) return false;
+      if (await reachable(e)) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  }
+
+  function spawnChild(e) {
+    e.stopping = false;
+    e.error = null;
+    const child = spawn(process.execPath, [e.script, '--host', e.target.host, '--port', String(e.target.port)], {
+      cwd: path.dirname(e.script),
+      stdio: 'ignore',
+    });
+    e.child = child;
+    e.alive = true;
+    child.once('error', (err) => {
+      e.alive = false;
+      e.error = String(err && err.message || err);
+    });
+    child.once('exit', (code, signal) => {
+      e.alive = false;
+      e.child = null;
+      if (!e.stopping && code) e.error = '进程退出，code=' + code + (signal ? ' signal=' + signal : '');
+      e.stopping = false;
+    });
+  }
+
+  async function status(e) {
+    const running = e.alive || await reachable(e);
+    return {
+      name: e.key,
+      url: e.url,
+      local: !!e.target,
+      owned: e.alive,
+      running,
+      pid: e.alive ? e.child.pid : null,
+      error: running ? null : (e.error || null),
+    };
+  }
+
+  async function allStatus() {
+    const list = await Promise.all([...entries.values()].map(status));
+    return Object.fromEntries(list.map((s) => [s.name, s]));
+  }
+
+  async function start(key) {
+    const e = entry(key);
+    if (e.alive) throw Object.assign(new Error(key + ' 已在运行'), { status: 409 });
+    if (!e.target) throw Object.assign(new Error('只能管理本机 http 地址: ' + e.url), { status: 400 });
+    if (await reachable(e)) throw Object.assign(new Error(key + ' 已在运行（不是 client 启动的）'), { status: 409 });
+    spawnChild(e);
+    if (!await waitReady(e)) {
+      const message = e.error || '启动超时';
+      await stop(key);
+      throw Object.assign(new Error('启动 ' + key + ' 失败: ' + message), { status: 502 });
+    }
+    return status(e);
+  }
+
+  async function stop(key) {
+    const e = entry(key);
+    if (!e.alive) return status(e);
+    e.stopping = true;
+    const child = e.child;
+    child.kill('SIGTERM');
+    if (!await waitExit(child, 3000)) {
+      child.kill('SIGKILL');
+      await waitExit(child, 1000);
+    }
+    e.stopping = false;
+    return status(e);
+  }
+
+  return {
+    allStatus,
+    start,
+    stop,
+    async stopAll() {
+      await Promise.all([...entries.values()].filter((e) => e.alive).map((e) => stop(e.key).catch(() => {})));
+    },
+  };
+}
+
 function createServer(shell, backend) {
   backend = (backend || 'http://127.0.0.1:18080').replace(/\/+$/, '');
+  const manager = createManager(shell, backend);
   async function forward(req, res, target, label) {
     const headers = {};
     if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
@@ -96,7 +228,7 @@ function createServer(shell, backend) {
     return send(res, upstream.status, text, upstream.headers.get('content-type') || 'application/json; charset=utf-8');
   }
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       const pathname = url.pathname;
@@ -109,6 +241,16 @@ function createServer(shell, backend) {
 
       if (pathname === '/api/config' && req.method === 'GET') {
         return send(res, 200, { shell, backend });
+      }
+
+      if (pathname === '/api/services' && req.method === 'GET') {
+        return send(res, 200, { services: await manager.allStatus() });
+      }
+
+      const serviceRoute = pathname.match(/^\/api\/services\/([^/]+)\/(start|stop)$/);
+      if (serviceRoute && req.method === 'POST') {
+        const service = serviceRoute[2] === 'start' ? await manager.start(serviceRoute[1]) : await manager.stop(serviceRoute[1]);
+        return send(res, 200, { service, services: await manager.allStatus() });
       }
 
       if (pathname.startsWith('/api/backend/')) {
@@ -124,6 +266,8 @@ function createServer(shell, backend) {
       return send(res, status, { error: String(e && e.message || e) });
     }
   });
+  server.manager = manager;
+  return server;
 }
 
 if (require.main === module) {
@@ -136,7 +280,9 @@ if (require.main === module) {
       server.listen(opts.port, opts.host, () => {
         console.log('远程遥控 on http://' + opts.host + ':' + opts.port + ' -> shell ' + opts.shell + ' / backend ' + opts.backend);
       });
-      process.on('SIGINT', () => server.close(() => process.exit(130)));
+      const shutdown = () => server.manager.stopAll().finally(() => process.exit(130));
+      process.on('SIGINT', shutdown);
+      process.on('SIGTERM', shutdown);
     }
   } catch (e) {
     console.error('失败: ' + (e && e.message ? e.message : e));

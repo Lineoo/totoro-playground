@@ -4,21 +4,14 @@
 
 ## 启动
 
-先启动 shell：
-
-```sh
-cd shell
-node index.js
-```
-
-再启动 client：
-
 ```sh
 cd client
 node index.js
 ```
 
 打开 `http://127.0.0.1:18082`。
+
+shell 和仿真后端可以在页面的“服务”面板里启动和停止；要求它们的地址是本机 HTTP 地址（默认就是）。也可以按各自 README 先手动启动，这种外部启动的服务 client 能查看状态，但不能停止。
 
 ```text
 --port <port>     监听端口，默认 18082
@@ -28,6 +21,7 @@ node index.js
 
 ## 页面能做什么
 
+- 查看 shell、仿真后端的运行状态，启动或停止由 client 拉起的本机服务
 - 查看手机状态：登录态、跑步状态、主成绩/轨迹详情提交结果、定位、传感器、摄像头、存储键，以及原始状态 JSON
 - 设置 token（可选 baseUrl、schoolCode 或直接给 userInfo）；“填入仿真后端”会把 baseUrl 填成仿真后端地址
 - 注入 GPS、发送加速度和陀螺仪数据
@@ -39,10 +33,10 @@ node index.js
 
 ## 实现
 
-- `index.js`：静态文件服务 + `/api/shell/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
+- `index.js`：静态文件服务 + 服务进程管理 + `/api/shell/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
 - `public/`：原生 HTML/CSS/JS，无构建步骤
 - 页面不直接跨域请求 shell，也不需要改 shell 的 CORS
-- shell 接口与字段说明见 [docs/api.md](../docs/api.md)
+- shell、backend 和服务管理接口与字段说明见 [docs/api.md](../docs/api.md)
 
 ## 自测
 

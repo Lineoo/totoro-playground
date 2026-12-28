@@ -4,6 +4,7 @@ const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' }
 let lastState = '';
 let lastRequests = '';
 let lastBackend = '';
+let lastServices = '';
 let config = {};
 let loading = false;
 let noticeTimer = 0;
@@ -182,6 +183,47 @@ async function refreshBackend() {
   }
 }
 
+function servicesHtml(services) {
+  return ['shell', 'backend'].map((key) => {
+    const s = services[key];
+    if (!s) return '';
+    const state = s.running
+      ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
+      : badge('未运行', 'muted');
+    const detail = s.pid ? 'PID ' + s.pid : (s.local ? '本机' : '外部地址');
+    return `<div class="service">
+      <div class="service-head">
+        <span class="service-name">${esc(key)}</span>
+        ${state}
+        <span class="muted">${esc(detail)}</span>
+        ${mono(s.url)}
+      </div>
+      ${s.error ? `<p class="hint">${esc(s.error)}</p>` : ''}
+      <div class="buttons">
+        <button class="ghost" data-op="start" data-service="${esc(key)}"${s.running || !s.local ? ' disabled' : ''}>启动</button>
+        <button class="ghost" data-op="stop" data-service="${esc(key)}"${s.owned ? '' : ' disabled'}>停止</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderServices(services) {
+  const sig = JSON.stringify(services);
+  if (sig === lastServices) return;
+  lastServices = sig;
+  $('services').innerHTML = servicesHtml(services) || '<p class="muted">没有服务信息</p>';
+}
+
+async function refreshServices() {
+  try {
+    const data = await api('/api/services');
+    renderServices(data.services || {});
+  } catch (e) {
+    lastServices = '';
+    $('services').innerHTML = `<p class="muted">无法读取服务状态: ${esc(e.message)}</p>`;
+  }
+}
+
 async function refreshState() {
   const state = await api('/api/shell/state');
   renderState(state);
@@ -198,7 +240,7 @@ async function load(force) {
   if (!force && (!($('autoRefresh').checked) || document.hidden)) return;
   loading = true;
   try {
-    await Promise.all([refreshState(), refreshRequests(), refreshBackend()]);
+    await Promise.all([refreshState(), refreshRequests(), refreshBackend(), refreshServices()]);
   } catch (e) {
     setConn(false, e.message);
   } finally {
@@ -302,6 +344,23 @@ document.addEventListener('click', async (event) => {
     setConn(false, e.message);
   } finally {
     setBusy(btn, false);
+  }
+});
+
+document.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-op][data-service]');
+  if (!btn || btn.disabled) return;
+  const { op, service } = btn.dataset;
+  btn.disabled = true;
+  try {
+    await api(`/api/services/${service}/${op}`, { method: 'POST' });
+    notice((op === 'start' ? '已启动 ' : '已停止 ') + service, 'ok');
+    await load(true);
+  } catch (e) {
+    notice(e.message, 'err');
+    await refreshServices();
+  } finally {
+    btn.disabled = false;
   }
 });
 
