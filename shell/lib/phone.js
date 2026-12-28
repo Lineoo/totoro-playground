@@ -332,10 +332,13 @@ class Phone {
       if (o.offsiteGuard === false) applyOffsiteBypass(page);
 
       this.logger.info('开始跑步...');
+      this.runtime.state.lastModal = null;
       await page.startRun();
       const started = await waitFor(() => page.data.motion_status === 1 || page._runHasFinished, 20000, 200);
       if (!started || page.data.motion_status !== 1) {
-        throw error('未能进入跑步状态（motion_status=' + page.data.motion_status + '）', 502);
+        const modal = this.runtime.state.lastModal;
+        const detail = modal ? [modal.title, modal.content].filter(Boolean).join(' - ') : '';
+        throw error('未能进入跑步状态（motion_status=' + page.data.motion_status + '）' + (detail ? '：' + detail : ''), 502);
       }
       this.logger.info('跑步已开始: scantronId=' + page.data.scantronId);
       return this.snapshot();

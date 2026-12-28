@@ -157,6 +157,6 @@ node dev/run-mock.js
 
 - `GetStudentInfoByToken 失败`：token 失效、不是该学校后端的 token，或 baseUrl 不对。
 - `没有拿到可用路线/任务`：当前没有任务、不在任务日期内，或学校后端不对。
-- `未能进入跑步状态`：看前面的 `[modal]` 日志；常见是未到任务时间、起点离路线太远、`startUpNote` 服务端拒绝。跑步前先设置一个在路线附近的 GPS。
+- `未能进入跑步状态`：冒号后会带页面最后一次弹窗内容，例如起点离路线太远；也可看前面的 `[modal]` 日志。常见是未到任务时间、起点离路线太远、`startUpNote` 或 `getRunBegin` 被服务端拒绝。跑步前先设置一个在路线附近的 GPS。
 - 主成绩 `ok=false`：看 `/_debug/state` 里的 `submission` 和 `/_debug/requests`，必要时加 `--verbose`。
 - `没有这个接口`：检查方法和路径。

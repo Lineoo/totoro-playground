@@ -137,51 +137,224 @@ token 失效或学校后端不对会在这里报错。
 | `faceChecks` | boolean | 否 | 默认 `false`，跳过页面的人脸检查 |
 | `offsiteGuard` | boolean | 否 | 默认 `true`，保留离场暂停/终止保护 |
 
-成功返回开始后的状态；已经在跑步返回 `409`。会等待任务和路线加载，拿不到路线或未能进入跑步状态时返回 `502`。
+成功返回开始后的状态；已经在跑步返回 `409`。会等待任务和路线加载，拿不到路线或未能进入跑步状态时返回 `502`，错误信息里会带上页面最后一次弹窗内容。
 
 ### POST `/run/stop`
 
 结束当前跑步并提交成绩，不需要请求体。返回最新状态，结果见 `submission.main` 和 `submission.detail`。
 
-### *调用示例*
-
-```sh
-B=http://127.0.0.1:18081
-
-curl -X POST $B/token -H 'content-type: application/json' -d '{"token":"你的 token"}'
-curl -X POST $B/location -H 'content-type: application/json' -d '{"latitude":32.0,"longitude":118.0,"speed":3}'
-curl -X POST $B/run -H 'content-type: application/json' -d '{"runType":0}'
-# 逐点调用 /location 注入轨迹
-curl -X POST $B/run/stop
-
-curl $B/_debug/state
-curl $B/_debug/requests
-```
-
 ## 后端仿真：充能面包 backend
 
-后端仿真默认监听 `http://127.0.0.1:18080`。它不限制请求路径和方法，会记录收到的请求，并根据路径返回固定模拟响应。
+后端仿真默认监听 `http://127.0.0.1:18080`。它不限制请求路径和方法，会记录收到的请求，并维护跑步会话、按路径返回模拟响应。
 
-### `/*`
-
-- 除调试 API 外，任意方法、任意路径都可以接收，不要求请求是 JSON。
-- 请求体上限 20MB，超过返回 `413`。
-- 请求记录保存在内存里，最多 500 条，满了丢弃最早的一条。
-- `content-type` 含 `json` 且能解析时，请求体记录为对象；其他情况记录为字符串，没有请求体时为 `null`。
-- 只记录业务请求，不记录调试 API 的访问。
-
-当前只为跑通一次阳光跑返回最少数据：
-
-- 学校列表、token 登录、首页数据
-- 任务和路线、开跑 `getRunBegin`
-- 人脸配置检查、摄像头配置
-- 主成绩 `sunRunExercises` 和轨迹详情 `sunRunExercisesDetail`
-
-学生信息、任务路线、`scantronId` 都是固定值。未列出的路径统一返回：
+未列出的路径统一返回：
 
 ```json
 { "status": "00", "code": 0, "msg": "backend: <路径>" }
 ```
+
+除调试 API 外，接口接受任意方法，通常使用 `POST` 和 JSON 请求体。多数响应同时带 `status` 和 `code`，成功时为 `status: "00"`、`code: 0`。只有成绩提交接口校验 token；token 可来自 `Authorization: Bearer <token>` 或请求体 `token`。
+
+**固定数据**
+
+- 学生：`mock001` / `Mock 学生` / `Mock 大学`，学校代码 `99999`，校区代码 `1`
+- 任务：`task-mock`，名称 `Mock 测试任务`，里程 0.05 km，日期 2020-01-01 至 2099-12-31，无时段限制，`fitDegree` 为 0.6
+- 路线：`route-mock`，名称 `Mock 路线`，11 个轨迹点
+- 会话：`getRunBegin` 每次生成 `mock-scantron-<n>`；重启或 `DELETE /_debug/state` 后序号回到 1
+
+### POST `/wxapi/platform/active/getSunRunSchoolList`
+
+返回 `{ "body": [{ "schoolCode": "99999", "schoolName": "Mock 大学", "domainUrl": "<当前请求的 origin>" }] }`。
+
+### POST `/wxxcx/platform/serverlist/GetStudentInfoByToken`
+
+返回固定学生 `{ "code": 0, "obj": { ... } }`。
+
+### POST `/wxxcx/platform/serverlist/getLesseeServerByNewDecode`
+
+返回 `{ "code": 0, "status": "00", "token": "mock-token-<n>", "schoolBaseUrl": "<当前请求的 origin>" }`。
+
+### POST `/wxxcx/sunrun/getSunRunFirstConfiguration`
+
+返回 `{ "status": "00", "code": 0, "obj": { "studentNameLoginType": 1 } }`。
+
+### POST `/wxxcx/platform/serverlist/getAppFrontPage`
+
+返回首页数据，含 `todayTotalKm`、`todayCalorie`、`sunRunInfoVo`、`freeRunInfoVo`、`mornSignData`。
+
+### POST `/wxxcx/platform/mornSign/getMornSignPaper`
+
+返回 `{ "status": "00", "code": 0, "message": "本学校无需签到！", "signPointList": [] }`。
+
+### POST `/wxxcx/platform/note/selectSunRunNote`
+
+返回 `{ "status": "00", "code": 0, "body": [] }`。
+
+### POST `/wxxcx/endurance/getHomeSummary`
+
+返回 `{ "status": "00", "code": 0, "body": { "enduranceRunEnable": "1", "freeRunOff": "0", "academicYearCode": "2026-2027", "yearBest": null } }`。
+
+### POST `/wxxcx/sunrun/getSunrunPaper`
+
+返回 `{ "status": "00", "code": 0, "getSunrunPaperResponseList": [task] }`。`task` 含 `id`、`paperId`、`taskId`、`name`、`mileage`、`minTime`、`maxTime`、`startDate`、`endDate`、`runTimeRuleList`、`offsetRange`、`faceFlag`、`fitDegree`、`runPointList`；路线含 `taskId`、`pointId`、`pointName`、`latitude`、`longitude`、`allCount`、`pointList`。
+
+### POST `/wxxcx/sunrun/getSunrunPaperList`
+
+返回 `{ "status": "00", "code": 0, "body": [task] }`。
+
+### POST `/wxxcx/sunrun/getRunBegin`
+
+请求 `runType`（0 阳光跑任务、1 自由跑、2 自助耐力跑）、`paperId`、`lineId`、`version`、`phoneInfo`。任务跑和耐力跑要求 `paperId=task-mock`、`lineId=route-mock`。
+
+每次调用创建会话并返回：
+
+```json
+{
+  "status": "00",
+  "code": 0,
+  "scantronId": "mock-scantron-1",
+  "allCount": 0,
+  "nullCount": 0,
+  "alreadyCount": 0,
+  "cameraExist": "0",
+  "warnFlag": "0",
+  "warnType": "0"
+}
+```
+
+`runType` 不合法、任务不存在或路线不存在时返回 `status: "01"`、`code: 1` 和 `msg`。
+
+### POST `/wxxcx/sunrun/getRunPointList`
+
+需要 `scantronId` 对应的会话。返回 `{ "status": "00", "code": 0, "allCount": 0, "alreadyCount": 0, "nullCount": 0, "abnormalPointType": 0 }`。
+
+### POST `/wxxcx/sunrun/getRunPointListAbnormal`
+
+响应同 `getRunPointList`。
+
+### POST `/wxxcx/sunrun/checkisshoujidaka`
+
+返回 `{ "status": "00", "code": 0, "isOpen": false }`。
+
+### POST `/wxxcx/sunrun/submitshoujidaka`
+
+返回 `{ "status": "00", "code": 0 }`。
+
+### POST `/wxxcx/platform/camera/currentTimeMillis`
+
+返回 `{ "status": "00", "code": 0, "body": <毫秒时间戳> }`。
+
+### POST `/wxxcx/platform/sunrunFace/selectSunRunStartConfiguration`
+
+返回 `{ "status": "00", "body": { "sunrunPointShowOff": "0", "sunrunStartFace": "0", "sunrunPointRandom": "0", "freeRunOff": "0" } }`。
+
+### POST `/wxxcx/platform/sunrunFace/selectSunRunRandomConfiguration`
+
+返回 `{ "status": "00", "body": { "startDistance": 200, "checkDistance": 230, "offsetDistance": 30 } }`。
+
+### POST `/wxxcx/platform/sunrunFace/startUpNote`
+
+返回 `{ "status": "00", "code": 0 }`。
+
+### POST `/wxxcx/platform/camera/getCameraConfig`
+
+返回 `{ "status": "00", "body": { "flag": false, "allCount": 0 }, "data": [] }`。
+
+### POST `/wxxcx/platform/camera/getCameraPolling`
+
+返回 `{ "status": "00", "code": 0, "body": { "isPoint": true } }`。
+
+### POST `/wxxcx/platform/sunrunFace/selectFaceMiddleStatus`
+
+返回 `{ "status": "00", "body": "0" }`。
+
+### POST `/wxxcx/platform/sunrunFace/faceMiddleStart`
+
+返回 `{ "status": "00", "code": 0 }`。
+
+### POST `/wxxcx/platform/sunrunFace/checkFaceMiddleSunRun`
+
+返回 `{ "status": "00", "code": 0 }`。
+
+### POST `/wxxcx/platform/sunrunFace/checkFaceStartSunRun`
+
+返回 `{ "status": "00", "code": 0 }`。
+
+### POST `/wxxcx/sunrun/sunRunExercises`
+
+主成绩字段：`scantronId`、`stuNumber`、`schoolCode`、`runType`（接口类型 0 阳光跑任务、1 自由跑、2 自助耐力跑）、`km`、`usedTime`（`HH:MM:SS`）、`fitDegree`、`avgSpeed`、`steps`、`token`、`version`、`phoneInfo`、`evaluateDate`、`startTime`、`endTime`、`taskId`、`sunrunPathPointList`、`flag`；离场结束时可能额外带 `forceStop`、`stopReason`、`offsiteDistance`。
+
+校验 token、`scantronId`、是否重复提交，以及 `runType`、`taskId`、`stuNumber`、`schoolCode` 和本次会话或学生是否一致。任务跑和耐力跑还要求 `km` 达到 0.05、`fitDegree` 达到 0.6，所有跑步要求 `usedTime` 大于 0 且不超过 600 分钟。成功返回 `{ "status": "00", "code": 0, "msg": "提交成功" }`；业务失败返回 HTTP 200 和 `{ "status": "01", "code": 1, "msg": "..." }`，成绩归属不一致时 `status` 为 `"-14"`。任务里的 `minTime` 目前不用于拦截。
+
+### POST `/wxxcx/platform/recrecord/sunRunExercisesDetail`
+
+字段：`scantronId`、`token`、`pointList`，以及可选的 `motionTelemetry`、`runType`、`forceStop`、`stopReason`、`offsiteDistance`。要求会话存在、主成绩已提交且未重复提交；任务跑和耐力跑至少有一个轨迹点。成功返回 `{ "status": "00", "code": 0, "msg": "提交成功" }`，失败格式同上。
+
+### POST `/wxxcx/endurance/getScantronResult`
+
+返回 `{ "status": "00", "code": 0, "body": { "paperName": "Mock 测试任务", "score": { "requiredPoints": 0, "alreadyPoints": 0 } } }`；会话已提交主成绩时 `alreadyPoints` 为 1。
+
+### POST `/wxxcx/sunrun/getSunrunArch`
+
+返回 `{ "status": "00", "code": 0, "body": [] }`。
+
+### POST `/wxxcx/sunrun/selectSunRunDayScantronList`
+
+返回 `{ "status": "00", "code": 0, "body": [] }`。
+
+### POST `/wxxcx/sunrun/getTermList`
+
+返回 `{ "status": "00", "code": 0, "body": [] }`。
+
+### POST `/wxxcx/sunrun/getSchoolTerm`
+
+返回 `{ "status": "00", "code": 0, "body": [] }`。
+
+### POST `/wxxcx/sunrun/getSchoolMonthByTerm`
+
+返回 `{ "status": "00", "code": 0, "body": [] }`。
+
+### GET `/_debug/state`
+
+读取仿真状态。client 的“后端仿真”页用它渲染学生、任务和跑步会话。
+
+```json
+{
+  "student": { "snCode": "mock001", "studentName": "Mock 学生", "schoolCode": "99999", "schoolCampusCode": "1", "schoolName": "Mock 大学" },
+  "task": {
+    "id": "task-mock", "name": "Mock 测试任务", "mileage": 0.05,
+    "minTime": 10, "maxTime": 600, "fitDegree": 0.6,
+    "routeId": "route-mock", "routeName": "Mock 路线", "routePointCount": 11
+  },
+  "runs": {
+    "seq": 1, "total": 1, "mainSubmitted": 1, "detailSubmitted": 1,
+    "sessions": [
+      {
+        "scantronId": "mock-scantron-1", "runType": 0, "apiRunType": "0",
+        "taskId": "task-mock", "lineId": "route-mock", "createdAt": 1767000000000,
+        "main": { "at": 1767000010000, "km": "0.06", "usedTime": "00:00:18", "fitDegree": "1.00" },
+        "detail": { "at": 1767000010100, "pointCount": 11 }
+      }
+    ]
+  }
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `student` | object | 固定学生信息 |
+| `task` | object | 固定任务和路线摘要 |
+| `runs.seq` | number | 已分配的 `scantronId` 序号 |
+| `runs.total` | number | 当前会话数 |
+| `runs.mainSubmitted` | number | 已提交主成绩的会话数 |
+| `runs.detailSubmitted` | number | 已提交轨迹详情的会话数 |
+| `runs.sessions` | array | 跑步会话，按创建顺序排列；`main`、`detail` 未提交时为 `null` |
+| `runs.sessions[].runType` | number | 内部类型：0 阳光跑任务、2 自由跑、3 自助耐力跑 |
+| `runs.sessions[].apiRunType` | string | 接口类型：0 阳光跑任务、1 自由跑、2 自助耐力跑 |
+
+### DELETE `/_debug/state`
+
+清空跑步会话，并把 `scantronId` 序号和 token 序号重置为 0，返回重置后的状态（同 `GET /_debug/state`）。其他方法返回 `405`。
 
 ### GET `/_debug/requests`
 
@@ -221,15 +394,6 @@ curl $B/_debug/requests
 ### DELETE `/_debug/requests`
 
 清空记录，返回 `{ "inbound": [] }`。其他方法返回 `405`。
-
-### *调用示例*
-
-```sh
-R=http://127.0.0.1:18080
-
-curl $R/_debug/requests
-curl -X DELETE $R/_debug/requests
-```
 
 ## 遥控界面：天线猫猫 client
 
@@ -310,17 +474,8 @@ GET  /api/shell/_debug/requests -> GET  http://127.0.0.1:18081/_debug/requests
 ```text
 GET    /api/backend/requests -> GET    http://127.0.0.1:18080/_debug/requests
 DELETE /api/backend/requests -> DELETE http://127.0.0.1:18080/_debug/requests
+GET    /api/backend/state    -> GET    http://127.0.0.1:18080/_debug/state
+DELETE /api/backend/state    -> DELETE http://127.0.0.1:18080/_debug/state
 ```
 
-页面“仿真后端”面板读取的就是这条接口。
-
-### *调用示例*
-
-```sh
-C=http://127.0.0.1:18082
-
-curl $C/api/services
-curl -X POST $C/api/services/backend/start
-curl -X POST $C/api/services/shell/start
-curl -X POST $C/api/services/shell/stop
-```
+页面“仿真后端”面板通过这条接口读取状态和请求，重置状态也走这里。

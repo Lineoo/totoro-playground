@@ -2,7 +2,7 @@
   "name": "totoro-playground-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "仿真后端：接收小程序请求并返回固定模拟响应，提供调试接口读取收到的数据",
+  "description": "仿真后端：接收小程序请求，维护跑步会话并返回模拟响应，提供调试接口读取收到的数据",
   "main": "index.js",
   "bin": {
     "totoro-playground-backend": "index.js"

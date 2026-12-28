@@ -65,6 +65,7 @@ function createWx(options) {
     pending: 0,
     loginTried: false,
     lastRedirect: null,
+    lastModal: null,
     bgAudio: null,
   };
 
@@ -348,7 +349,9 @@ function createWx(options) {
     showModal(opts) {
       const o = opts || {};
       log(`[modal] ${o.title || ''}${o.content ? ' - ' + String(o.content).replace(/\s+/g, ' ') : ''}`);
-      return callbackResult(o, { confirm: true, cancel: false });
+      state.lastModal = { title: o.title || '', content: o.content || '', confirmText: o.confirmText || '', cancelText: o.cancelText || '' };
+      const decision = typeof opt.modalDecider === 'function' ? opt.modalDecider(o) : { confirm: true, cancel: false };
+      return callbackResult(o, decision);
     },
     showTabBar(opts) { callbackResult(opts || {}, {}); },
     hideTabBar(opts) { callbackResult(opts || {}, {}); },

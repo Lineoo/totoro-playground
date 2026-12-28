@@ -246,7 +246,7 @@
     <section class="col">
       <section class="panel">
         <h2>状态</h2>
-        <div class="placeholder-note">仿真后端状态占位</div>
+        <div id="backendStatus"><p class="muted">读取中...</p></div>
       </section>
 
       <section class="panel">
@@ -259,8 +259,13 @@
 
     <section class="col">
       <section class="panel">
-        <h2>出站请求</h2>
-        <div class="placeholder-note">backend 目前不主动发起网络请求，占位。</div>
+        <h2>操作</h2>
+        <p class="hint">backend 不主动发起出站请求。这里的操作只调用 /_debug/*，不会进入入站请求记录。</p>
+        <div class="buttons">
+          <button id="backendRefresh" class="ghost">刷新状态</button>
+          <button id="backendReset" class="danger">重置状态</button>
+        </div>
+        <p class="hint">重置会清空 scantronId、跑步会话和序号，不影响请求记录。</p>
       </section>
     </section>
   </div>

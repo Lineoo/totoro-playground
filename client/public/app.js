@@ -7,6 +7,7 @@ let shellReqTab = 'out';
 let shellInbound = [];
 let shellOutbound = [];
 let lastBackend = '';
+let lastBackendState = '';
 let lastServices = '';
 let config = {};
 let loading = false;
@@ -223,6 +224,53 @@ function receivedHtml(requests) {
   }).join('');
 }
 
+function backendStateHtml(data) {
+  const s = data.student || {};
+  const t = data.task || {};
+  const r = data.runs || {};
+  const sessions = Array.isArray(r.sessions) ? r.sessions : [];
+  const recent = sessions.slice(-10).reverse();
+  const rows = recent.map((x) => {
+    const label = x.detail ? '已完成' : x.main ? '已提交主成绩' : '已开跑';
+    const kind = x.detail ? 'ok' : x.main ? 'warn' : 'muted';
+    const extra = [
+      x.runType !== undefined ? 'runType ' + x.runType : '',
+      x.taskId || '',
+      x.lineId || '',
+    ].filter(Boolean).join(' / ');
+    const submit = x.main
+      ? ` <span class="muted">km ${esc(x.main.km)} / ${esc(x.main.usedTime)} / fit ${esc(x.main.fitDegree)}</span>`
+      : '';
+    const trace = x.detail ? ` <span class="muted">轨迹 ${esc(x.detail.pointCount)} 点</span>` : '';
+    return `<div class="sub"><span>${esc(x.scantronId)}</span>${badge(label, kind)}` +
+      `<span class="muted">${esc(extra)}</span>${submit}${trace}</div>`;
+  }).join('');
+  return `
+    <h3>学生</h3>
+    ${kv([
+      ['姓名', esc(s.studentName || '无')],
+      ['学号', mono(s.snCode || '')],
+      ['学校', esc([s.schoolName, s.schoolCode].filter(Boolean).join(' / ') || '无')],
+    ])}
+    <h3>任务</h3>
+    ${kv([
+      ['名称', esc(t.name || '无')],
+      ['id', mono(t.id || '')],
+      ['里程', mono(t.mileage ?? '-') + ' <span class="muted">km</span>'],
+      ['fitDegree', esc(t.fitDegree ?? '-')],
+      ['路线', `${esc(t.routeName || t.routeId || '无')} <span class="muted">${esc(t.routePointCount ?? 0)} 点</span>`],
+    ])}
+    <h3>跑步会话</h3>
+    ${kv([
+      ['序号', esc(r.seq ?? 0)],
+      ['会话', esc(r.total ?? 0)],
+      ['主成绩', esc(r.mainSubmitted ?? 0)],
+      ['轨迹详情', esc(r.detailSubmitted ?? 0)],
+    ])}
+    <div class="subs">${recent.length ? rows : '<p class="muted">还没有跑步会话</p>'}</div>
+    ${sessions.length > recent.length ? `<p class="muted">只显示最近 ${recent.length} 个，共 ${sessions.length} 个</p>` : ''}`;
+}
+
 async function refreshBackend() {
   const url = config.backend || '';
   $('backendUrl').textContent = url;
@@ -232,13 +280,25 @@ async function refreshBackend() {
     const requests = data.inbound || [];
     $('backendCount').textContent = requests.length + ' 条';
     const sig = JSON.stringify(requests);
-    if (sig === lastBackend) return;
-    lastBackend = sig;
-    $('backendRequests').innerHTML = receivedHtml(requests);
+    if (sig !== lastBackend) {
+      lastBackend = sig;
+      $('backendRequests').innerHTML = receivedHtml(requests);
+    }
   } catch (e) {
     lastBackend = '';
     $('backendCount').textContent = '不可用';
     $('backendRequests').innerHTML = `<p class="muted">无法连接仿真后端: ${esc(e.message)}</p>`;
+  }
+  try {
+    const state = await api('/api/backend/state');
+    const sig = JSON.stringify(state);
+    if (sig !== lastBackendState) {
+      lastBackendState = sig;
+      $('backendStatus').innerHTML = backendStateHtml(state);
+    }
+  } catch (e) {
+    lastBackendState = '';
+    $('backendStatus').innerHTML = `<p class="muted">无法读取后端状态: ${esc(e.message)}</p>`;
   }
 }
 
@@ -687,6 +747,22 @@ $('backendClear').addEventListener('click', async () => {
   try {
     await api('/api/backend/requests', { method: 'DELETE' });
     await load(true);
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+});
+
+$('backendRefresh').addEventListener('click', async () => {
+  await refreshBackend();
+});
+
+$('backendReset').addEventListener('click', async () => {
+  const message = runActive ? '当前正在跑步，重置后端状态会让本次跑步无法提交，继续？' : '重置仿真后端状态？';
+  if (!confirm(message)) return;
+  try {
+    await api('/api/backend/state', { method: 'DELETE' });
+    await load(true);
+    notice('后端状态已重置', 'ok');
   } catch (e) {
     notice(e.message, 'err');
   }
