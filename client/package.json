@@ -1,16 +1,19 @@
 {
-  "name": "longmao-client",
+  "name": "totoro-playground-client",
   "version": "0.1.0",
   "private": true,
   "description": "网页遥控 shell 层：查看手机状态、注入定位/传感器/照片、控制跑步并查看请求记录",
   "main": "index.js",
   "bin": {
-    "longmao-client": "index.js"
+    "totoro-playground-client": "index.js"
   },
   "scripts": {
     "start": "node index.js"
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
   }
 }

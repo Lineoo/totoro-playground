@@ -10,6 +10,14 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
+const LEAFLET_DIST = path.join(__dirname, 'node_modules', 'leaflet', 'dist');
+const MIME = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.map': 'application/json; charset=utf-8',
+};
 
 function usage() {
   console.log(`用法:
@@ -237,6 +245,16 @@ function createServer(shell, backend) {
         const [file, type] = STATIC[pathname];
         const data = fs.readFileSync(path.join(__dirname, 'public', file));
         return send(res, 200, data, type);
+      }
+
+      if (req.method === 'GET' && pathname.startsWith('/leaflet/')) {
+        const file = path.resolve(LEAFLET_DIST, '.' + pathname.slice('/leaflet'.length));
+        if (!file.startsWith(LEAFLET_DIST + path.sep)) return send(res, 404, { error: '没有这个页面: ' + pathname });
+        try {
+          return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+        } catch (e) {
+          return send(res, 404, { error: '没有这个文件: ' + pathname });
+        }
       }
 
       if (pathname === '/api/config' && req.method === 'GET') {

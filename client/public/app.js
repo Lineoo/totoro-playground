@@ -9,6 +9,17 @@ let config = {};
 let loading = false;
 let noticeTimer = 0;
 const openKeys = new Set();
+const STEPS = ['登录', '设置', '跑步', '结算'];
+const TAB_NOTES = {
+  simple: '简易操作面板尚未实现。',
+  advanced: '高级操作面板尚未实现。',
+  auto: '自动化面板尚未实现。',
+};
+let tab = 'home';
+let step = 0;
+let mapView = null;
+let mapMarker = null;
+let mapLoc = null;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mono = (v) => `<code>${esc(v)}</code>`;
@@ -132,12 +143,22 @@ function requestsHtml(requests) {
   }).join('');
 }
 
+function loginStateHtml(state) {
+  const u = state.userInfo || {};
+  const who = [u.studentName, u.snCode, u.schoolName].filter(Boolean).map(esc).join(' / ');
+  if (!state.token && !who) return '<span class="muted">尚未登录</span>';
+  return (who ? '当前登录: ' + who : '<span class="muted">已有 token，尚未获取学生信息</span>') +
+    (state.baseUrl ? '<div class="muted">' + mono(state.baseUrl) + '</div>' : '');
+}
+
 function renderState(state) {
   const sig = JSON.stringify(state);
   if (sig === lastState) return;
   lastState = sig;
   $('status').innerHTML = stateHtml(state);
   $('rawState').textContent = JSON.stringify(state, null, 2);
+  $('loginState').innerHTML = loginStateHtml(state);
+  setMapLocation(state.location || {});
 }
 
 function renderRequests(requests) {
@@ -183,35 +204,36 @@ async function refreshBackend() {
   }
 }
 
-function servicesHtml(services) {
-  return ['shell', 'backend'].map((key) => {
-    const s = services[key];
-    if (!s) return '';
-    const state = s.running
-      ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
-      : badge('未运行', 'muted');
-    const detail = s.pid ? 'PID ' + s.pid : (s.local ? '本机' : '外部地址');
-    return `<div class="service">
-      <div class="service-head">
-        <span class="service-name">${esc(key)}</span>
-        ${state}
-        <span class="muted">${esc(detail)}</span>
-        ${mono(s.url)}
-      </div>
-      ${s.error ? `<p class="hint">${esc(s.error)}</p>` : ''}
-      <div class="buttons">
-        <button class="ghost" data-op="start" data-service="${esc(key)}"${s.running || !s.local ? ' disabled' : ''}>启动</button>
-        <button class="ghost" data-op="stop" data-service="${esc(key)}"${s.owned ? '' : ' disabled'}>停止</button>
-      </div>
-    </div>`;
-  }).join('');
+function serviceHtml(key, s) {
+  const state = s.running
+    ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
+    : badge('未运行', 'muted');
+  const detail = s.pid ? 'PID ' + s.pid : (s.local ? '本机' : '外部地址');
+  return `<div class="service">
+    <div class="service-head">
+      <span class="service-name">${esc(key)}</span>
+      ${state}
+      <span class="muted">${esc(detail)}</span>
+      ${mono(s.url)}
+    </div>
+    ${s.error ? `<p class="hint">${esc(s.error)}</p>` : ''}
+    <div class="buttons">
+      <button class="ghost" data-op="start" data-service="${esc(key)}"${s.running || !s.local ? ' disabled' : ''}>启动</button>
+      <button class="ghost" data-op="stop" data-service="${esc(key)}"${s.owned ? '' : ' disabled'}>停止</button>
+    </div>
+  </div>`;
 }
 
 function renderServices(services) {
   const sig = JSON.stringify(services);
   if (sig === lastServices) return;
   lastServices = sig;
-  $('services').innerHTML = servicesHtml(services) || '<p class="muted">没有服务信息</p>';
+  for (const key of ['shell', 'backend']) {
+    const el = $('service-' + key);
+    if (!el) continue;
+    const s = services[key];
+    el.innerHTML = s ? serviceHtml(key, s) : '<p class="muted">没有服务信息</p>';
+  }
 }
 
 async function refreshServices() {
@@ -220,7 +242,10 @@ async function refreshServices() {
     renderServices(data.services || {});
   } catch (e) {
     lastServices = '';
-    $('services').innerHTML = `<p class="muted">无法读取服务状态: ${esc(e.message)}</p>`;
+    for (const key of ['shell', 'backend']) {
+      const el = $('service-' + key);
+      if (el) el.innerHTML = `<p class="muted">无法读取服务状态: ${esc(e.message)}</p>`;
+    }
   }
 }
 
@@ -316,6 +341,90 @@ async function runAction(action) {
   throw new Error('未知操作: ' + action);
 }
 
+function updateMapInfo() {
+  $('mapInfo').textContent = mapLoc && mapView
+    ? `定位 ${mapLoc.lat.toFixed(6)}, ${mapLoc.lng.toFixed(6)} · 缩放 ${mapView.getZoom()}`
+    : '定位: --';
+}
+
+function ensureMap() {
+  if (!mapView) {
+    if (typeof L === 'undefined') {
+      $('map').textContent = 'Leaflet 未加载，请先在 client 目录执行 npm install';
+      return;
+    }
+    mapView = L.map('map').setView([mapLoc ? mapLoc.lat : 32, mapLoc ? mapLoc.lng : 118], 16);
+    const satellite = L.tileLayer('https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+      maxZoom: 19,
+      attribution: '© 高德地图',
+    });
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    });
+    satellite.addTo(mapView);
+    L.control.layers({ '卫星图': satellite, '街道图': street }, null, { collapsed: false }).addTo(mapView);
+    if (mapLoc) mapMarker = L.marker([mapLoc.lat, mapLoc.lng]).addTo(mapView);
+    const locate = L.control({ position: 'topleft' });
+    locate.onAdd = () => {
+      const box = L.DomUtil.create('div', 'leaflet-bar');
+      const link = L.DomUtil.create('a', 'map-locate-link', box);
+      link.href = '#';
+      link.title = '回到定位';
+      link.textContent = '定位';
+      L.DomEvent.on(link, 'click', (event) => {
+        L.DomEvent.preventDefault(event);
+        if (mapLoc) mapView.setView([mapLoc.lat, mapLoc.lng], mapView.getZoom());
+      });
+      L.DomEvent.disableClickPropagation(box);
+      return box;
+    };
+    locate.addTo(mapView);
+    mapView.on('zoomend', updateMapInfo);
+  }
+  requestAnimationFrame(() => mapView.invalidateSize());
+  updateMapInfo();
+}
+
+function setMapLocation(loc) {
+  const lat = Number(loc.latitude);
+  const lng = Number(loc.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  if (mapLoc && mapLoc.lat === lat && mapLoc.lng === lng) return;
+  mapLoc = { lat, lng };
+  if (!mapView) return;
+  if (mapMarker) mapMarker.setLatLng([lat, lng]);
+  else mapMarker = L.marker([lat, lng]).addTo(mapView);
+  mapView.setView([lat, lng], mapView.getZoom());
+  updateMapInfo();
+}
+
+function showTab(name) {
+  tab = name;
+  for (const btn of document.querySelectorAll('#mainTabs .tab')) {
+    btn.classList.toggle('active', btn.dataset.tab === name);
+  }
+  for (const page of document.querySelectorAll('main.page')) {
+    page.hidden = page.id !== 'page-' + name;
+  }
+  if (name === 'home' && mapView) requestAnimationFrame(() => mapView.invalidateSize());
+}
+
+function showStep(index) {
+  step = Math.max(0, Math.min(STEPS.length - 1, index));
+  for (const section of document.querySelectorAll('#page-home .step')) {
+    section.hidden = Number(section.dataset.step) !== step;
+  }
+  for (const btn of document.querySelectorAll('#stepper .step-btn')) {
+    const i = Number(btn.dataset.step);
+    btn.classList.toggle('active', i === step);
+    btn.classList.toggle('done', i < step);
+  }
+  $('prevStep').disabled = step === 0;
+  $('nextStep').textContent = step === STEPS.length - 1 ? '重新开始' : '下一步';
+  if (step === 2) requestAnimationFrame(ensureMap);
+}
+
 document.addEventListener('click', async (event) => {
   const btn = event.target.closest('[data-action]');
   if (!btn || btn.disabled) return;
@@ -389,6 +498,26 @@ $('cameraFile').addEventListener('change', () => {
   preview.hidden = false;
 });
 
+$('mainTabs').addEventListener('click', (event) => {
+  const btn = event.target.closest('.tab');
+  if (btn) showTab(btn.dataset.tab);
+});
+
+$('stepper').addEventListener('click', (event) => {
+  const btn = event.target.closest('.step-btn');
+  if (btn) showStep(Number(btn.dataset.step));
+});
+
+$('prevStep').addEventListener('click', () => showStep(step - 1));
+$('nextStep').addEventListener('click', () => showStep(step === STEPS.length - 1 ? 0 : step + 1));
+
+$('runTabs').addEventListener('click', (event) => {
+  const btn = event.target.closest('.sub-tab');
+  if (!btn) return;
+  for (const b of document.querySelectorAll('#runTabs .sub-tab')) b.classList.toggle('active', b === btn);
+  $('runTabBody').innerHTML = `<p class="muted">${esc(TAB_NOTES[btn.dataset.runTab])}</p>`;
+});
+
 $('autoRefresh').addEventListener('change', () => {
   if ($('autoRefresh').checked) load(true);
 });
@@ -421,6 +550,8 @@ async function init() {
     $('shellUrl').title = config.shell;
     $('baseUrl').placeholder = '可选，学校后端或仿真后端';
   } catch (e) {}
+  showTab('home');
+  showStep(0);
   await load(true);
   setInterval(() => load(), 1000);
 }

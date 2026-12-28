@@ -1,3 +1,4 @@
 # scripts/extract.py
-app
-packages
+/app/
+/packages/
+node_modules/

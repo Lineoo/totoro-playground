@@ -1,11 +1,12 @@
 # 天线猫猫 #
 
-遥控 shell 层的网页。零依赖，一个 Node 服务托管静态页面，并把 `/api/shell/*` 转发给 shell。
+遥控 shell 层的网页。无构建步骤，地图使用 Leaflet；一个 Node 服务托管静态页面，并把 `/api/shell/*` 转发给 shell。
 
 ## 启动
 
 ```sh
 cd client
+npm install
 node index.js
 ```
 
@@ -21,20 +22,25 @@ shell 和仿真后端可以在页面的“服务”面板里启动和停止；�
 
 ## 页面能做什么
 
+页面分三个标签页：
+
+- **首页**：登录、设置、跑步、结算四步流程，顶部进度条可点击切换，“下一步”串起来
+  - 登录：居中输入 token，获取登录态；高级选项可填 baseUrl、schoolCode 或 userInfo
+  - 设置：路线与跑步模式，占位
+  - 跑步：左侧地图显示当前模拟定位（可拖动、缩放、回到定位），可在卫星图（高德）与街道图（OpenStreetMap）之间切换；右侧上方是陀螺仪/加速度计图表占位，下方是简易/高级/自动化三个操作标签（占位）
+  - 结算：占位
+- **环境模拟**：顶部是 shell 服务的启动/停止，下面保留手机状态、原始状态 JSON、请求记录，以及 GPS、传感器、摄像头、跑步等控制面板
+- **后端仿真**：顶部是 backend 服务的启动/停止，下面是仿真后端收到的请求记录
+
+其他：
+
 - 查看 shell、仿真后端的运行状态，启动或停止由 client 拉起的本机服务
-- 查看手机状态：登录态、跑步状态、主成绩/轨迹详情提交结果、定位、传感器、摄像头、存储键，以及原始状态 JSON
-- 设置 token（可选 baseUrl、schoolCode 或直接给 userInfo）；“填入仿真后端”会把 baseUrl 填成仿真后端地址
-- 注入 GPS、发送加速度和陀螺仪数据
-- 上传/清空摄像头照片
-- 开始跑步（runType、人脸检查、离场保护）与结束提交
-- 查看最近的网络请求记录，展开响应数据
-- 查看仿真后端收到的数据：方法、路径、请求头、请求体，可清空
 - 每秒自动刷新，可关闭
 
 ## 实现
 
-- `index.js`：静态文件服务 + 服务进程管理 + `/api/shell/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
-- `public/`：原生 HTML/CSS/JS，无构建步骤
+- `index.js`：静态文件服务（含从 `node_modules/leaflet/dist` 提供 Leaflet）+ 服务进程管理 + `/api/shell/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
+- `public/`：原生 HTML/CSS/JS，无构建步骤；地图用 Leaflet，加载高德卫星瓦片和 OpenStreetMap 街道瓦片
 - 页面不直接跨域请求 shell，也不需要改 shell 的 CORS
 - shell、backend 和服务管理接口与字段说明见 [docs/api.md](../docs/api.md)
 

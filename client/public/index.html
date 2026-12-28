@@ -4,135 +4,233 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>天线猫猫 - shell 遥控台</title>
+<link rel="stylesheet" href="/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <h1>天线猫猫</h1>
-    <span>shell 层遥控台</span>
-  </div>
-  <div class="conn">
-    <span id="conn" class="dot"></span>
-    <span id="connText" class="conn-text">连接中</span>
-    <span id="shellUrl" class="muted"></span>
-    <label class="check"><input id="autoRefresh" type="checkbox" checked> 自动刷新</label>
-    <button id="refreshBtn" class="ghost">刷新</button>
-  </div>
-</header>
+<div class="topbar">
+  <header class="top">
+    <div class="brand">
+      <h1>天线猫猫</h1>
+      <span>shell 层遥控台</span>
+    </div>
+    <div class="conn">
+      <span id="conn" class="dot"></span>
+      <span id="connText" class="conn-text">连接中</span>
+      <span id="shellUrl" class="muted"></span>
+      <label class="check"><input id="autoRefresh" type="checkbox" checked> 自动刷新</label>
+      <button id="refreshBtn" class="ghost">刷新</button>
+    </div>
+  </header>
+  <nav class="tabs" id="mainTabs">
+    <button class="tab active" data-tab="home">首页</button>
+    <button class="tab" data-tab="env">环境模拟</button>
+    <button class="tab" data-tab="backend">后端仿真</button>
+  </nav>
+</div>
 
 <div id="notice" class="notice" hidden></div>
 
-<main class="grid">
-  <section class="col">
-    <section class="panel">
-      <h2>服务</h2>
-      <p class="hint">由 client 启动、停止本机的 shell 和仿真后端。</p>
-      <div id="services" class="services"><p class="muted">读取中...</p></div>
-    </section>
+<!-- 首页：登录 -> 设置 -> 跑步 -> 结算 -->
+<main id="page-home" class="page">
+  <ol class="stepper" id="stepper">
+    <li><button class="step-btn active" data-step="0"><span class="step-no">1</span><span class="step-name">登录</span></button></li>
+    <li><button class="step-btn" data-step="1"><span class="step-no">2</span><span class="step-name">设置</span></button></li>
+    <li><button class="step-btn" data-step="2"><span class="step-no">3</span><span class="step-name">跑步</span></button></li>
+    <li><button class="step-btn" data-step="3"><span class="step-no">4</span><span class="step-name">结算</span></button></li>
+  </ol>
 
-    <section class="panel">
-      <h2>手机状态</h2>
-      <div id="status" class="status"><p class="muted">等待数据...</p></div>
-      <details class="raw">
-        <summary>原始状态 JSON</summary>
-        <pre id="rawState"></pre>
-      </details>
-    </section>
-
-    <section class="panel">
-      <h2>请求记录 <span id="reqCount" class="muted"></span></h2>
-      <div id="requests" class="requests"><p class="muted">暂无请求</p></div>
-    </section>
-
-    <section class="panel">
-      <h2>仿真后端 <span id="backendUrl" class="muted"></span> <span id="backendCount" class="muted"></span></h2>
-      <p class="hint">显示仿真后端收到的请求，含请求头和请求体。</p>
-      <div class="buttons"><button id="backendClear" class="ghost">清空记录</button></div>
-      <div id="backendRequests" class="requests"><p class="muted">暂无数据</p></div>
-    </section>
-  </section>
-
-  <section class="col controls">
-    <section class="panel">
-      <h2>登录态</h2>
+  <section class="step" data-step="0">
+    <div class="center-card">
+      <h2>输入 Token</h2>
+      <p class="hint">填入 token，获取学生信息并写入登录态。</p>
       <label>token<input id="token" type="text" autocomplete="off" placeholder="粘贴 token"></label>
-      <div class="row2">
-        <label>baseUrl<input id="baseUrl" type="text" placeholder="可选，学校后端地址"></label>
-        <label>schoolCode<input id="schoolCode" type="text" placeholder="可选，学校代码"></label>
-      </div>
-      <details class="more">
-        <summary>直接提供 userInfo JSON（跳过请求）</summary>
-        <textarea id="userInfo" rows="4" placeholder='{"snCode":"...","studentName":"..."}'></textarea>
-      </details>
-      <div class="buttons">
-        <button data-action="token">设置登录态</button>
+      <div id="loginState" class="login-state"><span class="muted">尚未登录</span></div>
+      <div class="buttons center">
+        <button data-action="token">获取登录态</button>
         <button id="useBackend" class="ghost">填入仿真后端</button>
       </div>
-    </section>
+      <details class="more">
+        <summary>高级选项</summary>
+        <div class="row2">
+          <label>baseUrl<input id="baseUrl" type="text" placeholder="可选，学校后端地址"></label>
+          <label>schoolCode<input id="schoolCode" type="text" placeholder="可选，学校代码"></label>
+        </div>
+        <label>直接提供 userInfo JSON（跳过请求）<textarea id="userInfo" rows="3" placeholder='{"snCode":"...","studentName":"..."}'></textarea></label>
+      </details>
+    </div>
+  </section>
 
-    <section class="panel">
-      <h2>GPS 定位</h2>
-      <div class="row2">
-        <label>纬度<input id="lat" type="number" step="0.000001" value="32.00000"></label>
-        <label>经度<input id="lng" type="number" step="0.000001" value="118.00000"></label>
-        <label>精度 m<input id="accuracy" type="number" step="1" value="10"></label>
-        <label>速度 m/s<input id="speed" type="number" step="0.1" value="0"></label>
-        <label>海拔<input id="altitude" type="number" step="1" value="0"></label>
-      </div>
-      <p class="hint">每次发送都会触发页面的定位回调。</p>
-      <button data-action="location">注入定位</button>
-    </section>
+  <section class="step" data-step="1" hidden>
+    <div class="center-card">
+      <h2>路线与模式</h2>
+      <p class="hint">该功能尚未实现，当前为占位界面。</p>
+      <label>路线
+        <select disabled><option>待实现</option></select>
+      </label>
+      <label>跑步模式
+        <select disabled><option>待实现</option></select>
+      </label>
+      <div class="placeholder-note">路线选择与跑步模式设置将在后续接入。</div>
+    </div>
+  </section>
 
-    <section class="panel">
-      <h2>传感器</h2>
-      <div class="row3">
-        <label>加速度 x<input id="accX" type="number" step="0.01" value="0.1"></label>
-        <label>y<input id="accY" type="number" step="0.01" value="0.2"></label>
-        <label>z<input id="accZ" type="number" step="0.01" value="9.8"></label>
-      </div>
-      <button data-action="accelerometer">发送加速度</button>
-      <div class="row3">
-        <label>陀螺仪 x<input id="gyroX" type="number" step="0.01" value="0"></label>
-        <label>y<input id="gyroY" type="number" step="0.01" value="0"></label>
-        <label>z<input id="gyroZ" type="number" step="0.01" value="0.01"></label>
-      </div>
-      <button data-action="gyroscope">发送陀螺仪</button>
-    </section>
-
-    <section class="panel">
-      <h2>摄像头</h2>
-      <label>照片文件<input id="cameraFile" type="file" accept="image/*"></label>
-      <img id="cameraPreview" class="preview" alt="" hidden>
-      <div class="buttons">
-        <button data-action="camera">上传照片</button>
-        <button data-action="clearCamera" class="ghost">清空照片</button>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>跑步</h2>
-      <div class="row2">
-        <label>runType
-          <select id="runType">
-            <option value="0">0 阳光跑任务</option>
-            <option value="2">2 自由跑</option>
-            <option value="3">3 自助耐力跑</option>
-          </select>
-        </label>
-        <div class="checks">
-          <label class="check"><input id="faceChecks" type="checkbox"> 保留人脸检查</label>
-          <label class="check"><input id="offsiteGuard" type="checkbox" checked> 保留离场保护</label>
+  <section class="step" data-step="2" hidden>
+    <div class="run-layout">
+      <div class="panel map-panel">
+        <div class="map-wrap">
+          <div id="map" class="map"></div>
+          <div id="mapInfo" class="map-info">定位: --</div>
         </div>
       </div>
-      <div class="buttons">
-        <button data-action="run">开始跑步</button>
-        <button data-action="stopRun" class="danger">结束并提交</button>
-      </div>
+      <aside class="run-side">
+        <section class="panel">
+          <h2>传感器</h2>
+          <div class="charts">
+            <div class="chart">
+              <div class="chart-head"><span>陀螺仪</span><span class="muted">x / y / z</span></div>
+              <div class="chart-body placeholder"><span>图表待实现</span></div>
+            </div>
+            <div class="chart">
+              <div class="chart-head"><span>加速度计</span><span class="muted">x / y / z</span></div>
+              <div class="chart-body placeholder"><span>图表待实现</span></div>
+            </div>
+          </div>
+        </section>
+        <section class="panel ops">
+          <div class="sub-tabs" id="runTabs">
+            <button class="sub-tab active" data-run-tab="simple">简易</button>
+            <button class="sub-tab" data-run-tab="advanced">高级</button>
+            <button class="sub-tab" data-run-tab="auto">自动化</button>
+          </div>
+          <div id="runTabBody" class="sub-body">
+            <p class="muted">简易操作面板尚未实现。</p>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <section class="step" data-step="3" hidden>
+    <div class="center-card">
+      <h2>结算</h2>
+      <p class="hint">该功能尚未实现，当前为占位界面。</p>
+      <div class="placeholder-note">跑步结束后的成绩与提交结果将显示在这里。</div>
+    </div>
+  </section>
+
+  <div class="step-nav">
+    <button id="prevStep" class="ghost" disabled>上一步</button>
+    <button id="nextStep">下一步</button>
+  </div>
+</main>
+
+<!-- 环境模拟：shell 服务与手机状态 -->
+<main id="page-env" class="page" hidden>
+  <section class="panel">
+    <h2>服务</h2>
+    <p class="hint">由 client 启动、停止环境模拟（shell）。</p>
+    <div id="service-shell" class="services"><p class="muted">读取中...</p></div>
+  </section>
+
+  <div class="grid">
+    <section class="col">
+      <section class="panel">
+        <h2>手机状态</h2>
+        <div id="status" class="status"><p class="muted">等待数据...</p></div>
+        <details class="raw">
+          <summary>原始状态 JSON</summary>
+          <pre id="rawState"></pre>
+        </details>
+      </section>
+
+      <section class="panel">
+        <h2>请求记录 <span id="reqCount" class="muted"></span></h2>
+        <div id="requests" class="requests"><p class="muted">暂无请求</p></div>
+      </section>
     </section>
+
+    <section class="col controls">
+      <section class="panel">
+        <h2>GPS 定位</h2>
+        <div class="row2">
+          <label>纬度<input id="lat" type="number" step="0.000001" value="32.00000"></label>
+          <label>经度<input id="lng" type="number" step="0.000001" value="118.00000"></label>
+          <label>精度 m<input id="accuracy" type="number" step="1" value="10"></label>
+          <label>速度 m/s<input id="speed" type="number" step="0.1" value="0"></label>
+          <label>海拔<input id="altitude" type="number" step="1" value="0"></label>
+        </div>
+        <p class="hint">每次发送都会触发页面的定位回调。</p>
+        <button data-action="location">注入定位</button>
+      </section>
+
+      <section class="panel">
+        <h2>传感器</h2>
+        <div class="row3">
+          <label>加速度 x<input id="accX" type="number" step="0.01" value="0.1"></label>
+          <label>y<input id="accY" type="number" step="0.01" value="0.2"></label>
+          <label>z<input id="accZ" type="number" step="0.01" value="9.8"></label>
+        </div>
+        <button data-action="accelerometer">发送加速度</button>
+        <div class="row3">
+          <label>陀螺仪 x<input id="gyroX" type="number" step="0.01" value="0"></label>
+          <label>y<input id="gyroY" type="number" step="0.01" value="0"></label>
+          <label>z<input id="gyroZ" type="number" step="0.01" value="0.01"></label>
+        </div>
+        <button data-action="gyroscope">发送陀螺仪</button>
+      </section>
+
+      <section class="panel">
+        <h2>摄像头</h2>
+        <label>照片文件<input id="cameraFile" type="file" accept="image/*"></label>
+        <img id="cameraPreview" class="preview" alt="" hidden>
+        <div class="buttons">
+          <button data-action="camera">上传照片</button>
+          <button data-action="clearCamera" class="ghost">清空照片</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>跑步</h2>
+        <div class="row2">
+          <label>runType
+            <select id="runType">
+              <option value="0">0 阳光跑任务</option>
+              <option value="2">2 自由跑</option>
+              <option value="3">3 自助耐力跑</option>
+            </select>
+          </label>
+          <div class="checks">
+            <label class="check"><input id="faceChecks" type="checkbox"> 保留人脸检查</label>
+            <label class="check"><input id="offsiteGuard" type="checkbox" checked> 保留离场保护</label>
+          </div>
+        </div>
+        <div class="buttons">
+          <button data-action="run">开始跑步</button>
+          <button data-action="stopRun" class="danger">结束并提交</button>
+        </div>
+      </section>
+    </section>
+  </div>
+</main>
+
+<!-- 后端仿真 -->
+<main id="page-backend" class="page" hidden>
+  <section class="panel">
+    <h2>服务</h2>
+    <p class="hint">由 client 启动、停止仿真后端（backend）。</p>
+    <div id="service-backend" class="services"><p class="muted">读取中...</p></div>
+  </section>
+
+  <section class="panel">
+    <h2>仿真后端 <span id="backendUrl" class="muted"></span> <span id="backendCount" class="muted"></span></h2>
+    <p class="hint">显示仿真后端收到的请求，含请求头和请求体。</p>
+    <div class="buttons"><button id="backendClear" class="ghost">清空记录</button></div>
+    <div id="backendRequests" class="requests"><p class="muted">暂无数据</p></div>
   </section>
 </main>
 
+<script src="/leaflet/leaflet.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
