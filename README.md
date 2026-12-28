@@ -1,23 +1,17 @@
 # 龙猫操场 #
 
-项目分四层：
-
-- 原始代码
-- 模拟环境
-- 后端仿真
-- 遥控界面
-
 仓库：
 
 ```
 totoro-playground/
-- shell/            # wx 模拟环境
+- shell/            # 环境模拟
   - README.md
 - remote/           # 后端仿真
-- client/           # 客户端
+  - README.md
+- client/           # 遥控界面
   - README.md
 - docs/
-  - api.md          # shell HTTP API
+  - api.md          # 三个服务的 HTTP API
   - raw.md          # 页面、接口、风控逻辑说明
 - scripts/
   - extract.py      # 解包脚本
@@ -37,14 +31,14 @@ totoro-playground/
 
 小程序更新后包里的模块哈希和代码可能变化，壳子需要重新按新版解包源码调整或验证。
 
-## 模拟环境
+## 环境模拟：咱聊贝壳 shell
 
-壳子的用法、输入格式和限制见 [shell/README.md](shell/README.md)。
+模拟了一个真实的手机微信环境，利用 API 修改手机状态。
 
-## 后端仿真
+## 后端仿真：充能面包 remote
 
-TODO 模拟后端接收消息
+接收请求并返回固定的模拟响应，调试 API 可读取收到的数据。
 
-## 遥控界面
+## 遥控界面：天线猫猫 client
 
-网页版的 shell 状态检查和控制入口，用法见 [remote/README.md](remote/README.md)。
+状态检查和控制的总入口，提供了一个 Web UI 界面用于全局控制。

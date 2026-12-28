@@ -29,16 +29,17 @@ node index.js
 ## 页面能做什么
 
 - 查看手机状态：登录态、跑步状态、主成绩/轨迹详情提交结果、定位、传感器、摄像头、存储键，以及原始状态 JSON
-- 设置 token（可选 baseUrl、schoolCode 或直接给 userInfo）
+- 设置 token（可选 baseUrl、schoolCode 或直接给 userInfo）；“填入仿真后端”会把 baseUrl 填成仿真后端地址
 - 注入 GPS、发送加速度和陀螺仪数据
 - 上传/清空摄像头照片
 - 开始跑步（runType、人脸检查、离场保护）与结束提交
 - 查看最近的网络请求记录，展开响应数据
+- 查看仿真后端收到的数据：方法、路径、请求头、请求体，可清空
 - 每秒自动刷新，可关闭
 
 ## 实现
 
-- `index.js`：静态文件服务 + `/api/*` 反向代理，默认只监听本机
+- `index.js`：静态文件服务 + `/api/*` 反向代理到 shell + `/api/backend/*` 反向代理到仿真后端的 `/_debug/*`，默认只监听本机
 - `public/`：原生 HTML/CSS/JS，无构建步骤
 - 页面不直接跨域请求 shell，也不需要改 shell 的 CORS
 - shell 接口与字段说明见 [docs/api.md](../docs/api.md)
@@ -50,11 +51,10 @@ cd client
 node --check index.js && node --check public/app.js
 ```
 
-联调时可以用 shell 的 mock：
+联调时用后端仿真：
 
 ```sh
-cd shell
-node dev/mock-server.js        # 终端 1
-node index.js --base-url http://127.0.0.1:18080   # 终端 2
-cd client && node index.js    # 终端 3
+cd remote && node index.js                                    # 终端 1
+cd shell && node index.js --base-url http://127.0.0.1:18080  # 终端 2
+cd client && node index.js                                    # 终端 3
 ```

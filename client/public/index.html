@@ -38,6 +38,13 @@
       <h2>请求记录 <span id="reqCount" class="muted"></span></h2>
       <div id="requests" class="requests"><p class="muted">暂无请求</p></div>
     </section>
+
+    <section class="panel">
+      <h2>仿真后端 <span id="backendUrl" class="muted"></span> <span id="backendCount" class="muted"></span></h2>
+      <p class="hint">显示仿真后端收到的请求，含请求头和请求体。</p>
+      <div class="buttons"><button id="backendClear" class="ghost">清空记录</button></div>
+      <div id="backendRequests" class="requests"><p class="muted">暂无数据</p></div>
+    </section>
   </section>
 
   <section class="col controls">
@@ -52,7 +59,10 @@
         <summary>直接提供 userInfo JSON（跳过请求）</summary>
         <textarea id="userInfo" rows="4" placeholder='{"snCode":"...","studentName":"..."}'></textarea>
       </details>
-      <button data-action="token">设置登录态</button>
+      <div class="buttons">
+        <button data-action="token">设置登录态</button>
+        <button id="useBackend" class="ghost">填入仿真后端</button>
+      </div>
     </section>
 
     <section class="panel">

@@ -3,6 +3,8 @@ const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' }
 
 let lastState = '';
 let lastRequests = '';
+let lastBackend = '';
+let config = {};
 let loading = false;
 let noticeTimer = 0;
 const openKeys = new Set();
@@ -145,6 +147,41 @@ function renderRequests(requests) {
   $('requests').innerHTML = requestsHtml(requests);
 }
 
+function backendHtml(requests) {
+  const list = requests.slice(-100).reverse();
+  if (!list.length) return '<p class="muted">暂无数据</p>';
+  return list.map((req) => {
+    const payload = JSON.stringify({ headers: req.headers, body: req.body }, null, 2);
+    return `<details class="req">
+      <summary>
+        <span class="t">${esc(fmtTime(req.at))}</span>
+        <span class="m">${esc(req.method)}</span>
+        <span class="u">${esc(req.url)}</span>
+      </summary>
+      <pre>${esc(payload)}</pre>
+    </details>`;
+  }).join('');
+}
+
+async function refreshBackend() {
+  const url = config.backend || '';
+  $('backendUrl').textContent = url;
+  $('backendUrl').title = url;
+  try {
+    const data = await api('/backend/requests');
+    const requests = data.requests || [];
+    $('backendCount').textContent = requests.length + ' 条';
+    const sig = JSON.stringify(requests);
+    if (sig === lastBackend) return;
+    lastBackend = sig;
+    $('backendRequests').innerHTML = backendHtml(requests);
+  } catch (e) {
+    lastBackend = '';
+    $('backendCount').textContent = '不可用';
+    $('backendRequests').innerHTML = `<p class="muted">无法连接仿真后端: ${esc(e.message)}</p>`;
+  }
+}
+
 async function refreshState() {
   const state = await api('/state');
   renderState(state);
@@ -161,7 +198,7 @@ async function load(force) {
   if (!force && (!($('autoRefresh').checked) || document.hidden)) return;
   loading = true;
   try {
-    await Promise.all([refreshState(), refreshRequests()]);
+    await Promise.all([refreshState(), refreshRequests(), refreshBackend()]);
   } catch (e) {
     setConn(false, e.message);
   } finally {
@@ -299,15 +336,31 @@ $('autoRefresh').addEventListener('change', () => {
 
 $('refreshBtn').addEventListener('click', () => load(true));
 
+$('useBackend').addEventListener('click', () => {
+  if (!config.backend) return notice('还没有配置仿真后端地址', 'err');
+  $('baseUrl').value = config.backend;
+  notice('已填入仿真后端地址', 'ok');
+});
+
+$('backendClear').addEventListener('click', async () => {
+  try {
+    await api('/backend/requests', { method: 'DELETE' });
+    await load(true);
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+});
+
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) load();
 });
 
 async function init() {
   try {
-    const config = await api('/config');
+    config = await api('/config');
     $('shellUrl').textContent = config.shell;
     $('shellUrl').title = config.shell;
+    $('baseUrl').placeholder = '可选，学校后端或仿真后端';
   } catch (e) {}
   await load(true);
   setInterval(() => load(), 1000);
