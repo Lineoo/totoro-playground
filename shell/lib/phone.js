@@ -162,6 +162,7 @@ class Phone {
     this.running = false;
     this.accelerometer = null;
     this.gyroscope = null;
+    this.inbound = [];
     this.runtime = createWx({
       storage: { hasReadLocationGuide: true, vibrate: true },
       baseUrl: this.baseUrl,
@@ -194,9 +195,10 @@ class Phone {
     const o = input || {};
     const token = String(o.token || '').trim().replace(/^Bearer\s+/i, '');
     if (!token) throw error('token 不能为空');
-    let baseUrl = normalizeBase(o.baseUrl) || this.baseUrl;
-    if (normalizeBase(o.baseUrl)) this.basePinned = true;
-    if (!normalizeBase(o.baseUrl) && o.schoolCode) baseUrl = await discoverBase(o.schoolCode);
+    const requestBase = normalizeBase(o.baseUrl);
+    if (requestBase) this.basePinned = true;
+    let baseUrl = requestBase || this.baseUrl;
+    if (!requestBase && o.schoolCode) baseUrl = await discoverBase(o.schoolCode);
     let userInfo = o.userInfo;
     if (typeof userInfo === 'string') {
       try { userInfo = JSON.parse(userInfo); } catch (e) { throw error('userInfo 不是合法 JSON'); }
@@ -204,7 +206,7 @@ class Phone {
     if (!userInfo) userInfo = await fetchUserInfo(baseUrl, token);
     if (!userInfo || typeof userInfo !== 'object') throw error('userInfo 必须是对象');
     if (!userInfo.snCode) throw error('学生信息里没有 snCode');
-    if (!o.baseUrl && !this.basePinned) {
+    if (!requestBase && !this.basePinned) {
       const candidate = normalizeBase(userInfo.schoolBaseUrl || userInfo.domainUrl || userInfo.baseUrl);
       if (candidate) baseUrl = candidate;
     }

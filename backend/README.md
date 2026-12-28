@@ -19,8 +19,8 @@ node index.js
 
 ## 调试 API
 
-- `GET /_debug/requests`：读取收到的请求，按到达顺序排列，最多保留 500 条
-- `DELETE /_debug/requests`：清空记录
+- `GET /_debug/requests`：读取收到的请求，返回 `{ inbound: [...] }`，按到达顺序排列，最多保留 500 条
+- `DELETE /_debug/requests`：清空记录，返回 `{ inbound: [] }`
 
 每条记录：
 
@@ -30,11 +30,12 @@ node index.js
   "method": "POST",
   "url": "/wxxcx/sunrun/sunRunExercises",
   "headers": { "authorization": "Bearer ...", "content-type": "application/json" },
-  "body": {}
+  "body": {},
+  "response": { "status": 200, "body": { "status": "00", "code": 0 } }
 }
 ```
 
-请求体按 JSON 解析，解析失败时保存为字符串；没有请求体时为 `null`。
+请求体按 JSON 解析，解析失败时保存为字符串；没有请求体时为 `null`。`response` 是返回给 shell 的状态码和响应内容。
 
 ## 模拟响应
 

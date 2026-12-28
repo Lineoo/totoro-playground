@@ -21,11 +21,11 @@ node index.js
 ```text
 --port <port>       监听端口，默认 18081
 --host <host>       监听地址，默认 127.0.0.1
---base-url <url>    固定学校后端地址，之后 POST /token 不会自动切换
+--base-url <url>    指定初始学校后端并固定，POST /token 不会根据学生信息自动切换；请求体里的 baseUrl 仍可覆盖
 --verbose           输出请求明细
 ```
 
-默认后端是 `https://wxxcx.xtotoro.com`。`--base-url` 不传时，token 登录拿到的学生信息里如果带了学校后端，会自动切换。
+默认后端是 `https://wxxcx.xtotoro.com`。`--base-url` 不传时，token 登录拿到的学生信息里如果带了学校后端，会自动切换；登录请求里显式传 `baseUrl` 会覆盖启动时的 `--base-url` 并重新固定；`schoolCode` 会在未给 `baseUrl` 时用于查询学校列表。
 
 ## API
 
@@ -33,10 +33,10 @@ node index.js
 
 ### 状态
 
-- `GET /state` 读取手机当前状态
-- `GET /requests` 最近的网络请求记录（最多保留 500 条）
+- `GET /_debug/state` 读取手机当前状态
+- `GET /_debug/requests` 最近的网络请求记录，返回 `{ outbound, inbound }`（各最多保留 500 条；入站不含 `/_debug/*` 调试接口）
 
-`/state` 大致结构：
+`/_debug/state` 大致结构：
 
 ```json
 {
@@ -158,5 +158,5 @@ node dev/run-mock.js
 - `GetStudentInfoByToken 失败`：token 失效、不是该学校后端的 token，或 baseUrl 不对。
 - `没有拿到可用路线/任务`：当前没有任务、不在任务日期内，或学校后端不对。
 - `未能进入跑步状态`：看前面的 `[modal]` 日志；常见是未到任务时间、起点离路线太远、`startUpNote` 服务端拒绝。跑步前先设置一个在路线附近的 GPS。
-- 主成绩 `ok=false`：看 `/state` 里的 `submission` 和 `/requests`，必要时加 `--verbose`。
+- 主成绩 `ok=false`：看 `/_debug/state` 里的 `submission` 和 `/_debug/requests`，必要时加 `--verbose`。
 - `没有这个接口`：检查方法和路径。

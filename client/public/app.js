@@ -3,6 +3,9 @@ const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' }
 
 let lastState = '';
 let lastRequests = '';
+let shellReqTab = 'out';
+let shellInbound = [];
+let shellOutbound = [];
 let lastBackend = '';
 let lastServices = '';
 let config = {};
@@ -22,6 +25,7 @@ let webConnected = true;
 let shellConnected = false;
 let loggedIn = false;
 let shellSvc = null;
+let backendSvc = null;
 let mapView = null;
 let mapMarker = null;
 let mapLoc = null;
@@ -142,7 +146,11 @@ function requestsHtml(requests) {
   return list.map((req) => {
     const key = `${req.at}|${req.method}|${req.url}`;
     const ok = req.status >= 200 && req.status < 300;
-    const payload = JSON.stringify({ ...(req.error ? { error: req.error } : {}), ...(req.data !== undefined ? { data: req.data } : {}) }, null, 2);
+    const payload = JSON.stringify({
+      ...(req.error ? { error: req.error } : {}),
+      ...(req.status !== undefined ? { status: req.status } : {}),
+      ...(req.data !== undefined ? { response: req.data } : {}),
+    }, null, 2);
     return `<details class="req" data-key="${esc(key)}"${openKeys.has(key) ? ' open' : ''}>
       <summary>
         <span class="t">${esc(fmtTime(req.at))}</span>
@@ -180,23 +188,34 @@ function renderState(state) {
   updateControls();
 }
 
-function renderRequests(requests) {
-  const sig = JSON.stringify(requests);
-  if (sig === lastRequests) return;
-  lastRequests = sig;
-  $('reqCount').textContent = requests.length + ' 条';
-  $('requests').innerHTML = requestsHtml(requests);
+function renderShellRequests() {
+  $('inboundCount').textContent = shellInbound.length + ' 条';
+  $('reqCount').textContent = shellOutbound.length + ' 条';
+  for (const b of document.querySelectorAll('#shellReqTabs .sub-tab')) b.classList.toggle('active', b.dataset.reqTab === shellReqTab);
+  $('requests').innerHTML = shellReqTab === 'in' ? receivedHtml(shellInbound) : requestsHtml(shellOutbound);
 }
 
-function backendHtml(requests) {
+function renderRequests(data) {
+  const sig = JSON.stringify(data);
+  if (sig === lastRequests) return;
+  lastRequests = sig;
+  shellInbound = data.inbound || [];
+  shellOutbound = data.outbound || [];
+  renderShellRequests();
+}
+
+function receivedHtml(requests) {
   const list = requests.slice(-100).reverse();
   if (!list.length) return '<p class="muted">暂无数据</p>';
   return list.map((req) => {
-    const payload = JSON.stringify({ headers: req.headers, body: req.body }, null, 2);
+    const payload = JSON.stringify({ headers: req.headers, body: req.body, response: req.response }, null, 2);
+    const status = req.response ? req.response.status : '';
+    const ok = status >= 200 && status < 300;
     return `<details class="req">
       <summary>
         <span class="t">${esc(fmtTime(req.at))}</span>
         <span class="m">${esc(req.method)}</span>
+        <span class="st ${ok ? 'ok' : (status ? 'warn' : '')}">${esc(status === '' ? '-' : status)}</span>
         <span class="u">${esc(req.url)}</span>
       </summary>
       <pre>${esc(payload)}</pre>
@@ -210,12 +229,12 @@ async function refreshBackend() {
   $('backendUrl').title = url;
   try {
     const data = await api('/api/backend/requests');
-    const requests = data.requests || [];
+    const requests = data.inbound || [];
     $('backendCount').textContent = requests.length + ' 条';
     const sig = JSON.stringify(requests);
     if (sig === lastBackend) return;
     lastBackend = sig;
-    $('backendRequests').innerHTML = backendHtml(requests);
+    $('backendRequests').innerHTML = receivedHtml(requests);
   } catch (e) {
     lastBackend = '';
     $('backendCount').textContent = '不可用';
@@ -245,6 +264,7 @@ function serviceHtml(key, s) {
 
 function renderServices(services) {
   shellSvc = services.shell || null;
+  backendSvc = services.backend || null;
   updateStartStep();
   const sig = JSON.stringify(services);
   if (sig === lastServices) return;
@@ -266,6 +286,7 @@ async function refreshServices() {
   } catch (e) {
     if (e && e.web) webConnected = false;
     shellSvc = null;
+    backendSvc = null;
     updateStartStep();
     updateControls();
     lastServices = '';
@@ -278,7 +299,7 @@ async function refreshServices() {
 
 async function refreshState() {
   try {
-    const state = await api('/api/shell/state');
+    const state = await api('/api/shell/_debug/state');
     renderState(state);
   } catch (e) {
     webConnected = !(e && e.web);
@@ -293,8 +314,8 @@ async function refreshState() {
 
 async function refreshRequests() {
   try {
-    const data = await api('/api/shell/requests');
-    renderRequests(data.requests || []);
+    const data = await api('/api/shell/_debug/requests');
+    renderRequests(data);
   } catch (e) {
     if (e && e.web) webConnected = false;
     shellConnected = false;
@@ -395,16 +416,18 @@ function updateControls() {
   $('loginBtn').disabled = !shellConnected;
   $('logoutBtn').hidden = !loggedIn;
   $('logoutBtn').disabled = !shellConnected || runActive;
-  for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'useBackend']) $(id).disabled = loggedIn;
+  for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'randomTokenBtn']) $(id).disabled = loggedIn;
   renderStatus();
 }
 
 function updateStartStep() {
   const btn = $('stepShellBtn');
+  const sim = $('simStartBtn');
   const s = shellSvc;
   if (!s) {
     btn.textContent = '启动';
     btn.disabled = true;
+    if (sim) sim.disabled = true;
     $('stepShellState').innerHTML = '<span class="muted">读取中...</span>';
     return;
   }
@@ -414,6 +437,12 @@ function updateStartStep() {
   if (running) delete btn.dataset.gotoStep;
   else btn.dataset.gotoStep = '1';
   btn.disabled = running ? !s.owned : !s.local;
+  if (sim) {
+    const canShell = running ? s.owned : s.local;
+    const canBackend = !!backendSvc && (backendSvc.running || backendSvc.local);
+    sim.disabled = !(canShell && canBackend && config.backend);
+    sim.title = canShell ? '' : 'shell 由外部启动，无法覆盖 baseUrl';
+  }
   const state = running
     ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
     : badge('未运行', 'muted');
@@ -600,6 +629,13 @@ $('stepper').addEventListener('click', (event) => {
   if (btn) showStep(Number(btn.dataset.step));
 });
 
+$('shellReqTabs').addEventListener('click', (event) => {
+  const btn = event.target.closest('.sub-tab');
+  if (!btn) return;
+  shellReqTab = btn.dataset.reqTab;
+  renderShellRequests();
+});
+
 $('runTabs').addEventListener('click', (event) => {
   const btn = event.target.closest('.sub-tab');
   if (!btn) return;
@@ -615,10 +651,36 @@ $('autoRefresh').addEventListener('change', () => {
 
 $('refreshBtn').addEventListener('click', () => load(true));
 
-$('useBackend').addEventListener('click', () => {
-  if (!config.backend) return notice('还没有配置仿真后端地址', 'err');
-  $('baseUrl').value = config.backend;
-  notice('已填入仿真后端地址', 'ok');
+$('randomTokenBtn').addEventListener('click', () => {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  $('token').value = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  notice('已生成随机 token', 'ok');
+});
+
+$('simStartBtn').addEventListener('click', async () => {
+  const btn = $('simStartBtn');
+  btn.disabled = true;
+  try {
+    if (!config.backend) throw new Error('还没有配置仿真后端地址');
+    if (shellSvc && shellSvc.running && !shellSvc.owned) throw new Error('shell 由外部启动，无法覆盖 baseUrl');
+    if (!backendSvc || (!backendSvc.running && !backendSvc.local)) throw new Error('无法启动仿真后端');
+    if (!backendSvc.running) await api('/api/services/backend/start', { method: 'POST' });
+    if (shellSvc && shellSvc.running) await api('/api/services/shell/stop', { method: 'POST' });
+    await api('/api/services/shell/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ baseUrl: config.backend }),
+    });
+    notice('已仿真启动 shell 和 backend，shell baseUrl 已覆盖为仿真后端', 'ok');
+    await load(true);
+    showStep(1);
+  } catch (e) {
+    notice(e.message, 'err');
+    await refreshServices();
+  } finally {
+    updateStartStep();
+  }
 });
 
 $('backendClear').addEventListener('click', async () => {
@@ -637,7 +699,7 @@ document.addEventListener('visibilitychange', () => {
 async function init() {
   try {
     config = await api('/api/config');
-    $('baseUrl').placeholder = '可选，学校后端或仿真后端';
+    $('baseUrl').placeholder = '可选，覆盖 shell 当前后端';
   } catch (e) {}
   showTab('home');
   showStep(0);

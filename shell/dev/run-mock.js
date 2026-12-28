@@ -44,7 +44,7 @@ async function main() {
   process.on('SIGINT', () => { stop(); process.exit(130); });
   try {
     await waitServer(MOCK + '/');
-    await waitServer(PHONE + '/state');
+    await waitServer(PHONE + '/_debug/state');
 
     let state = await api('POST', '/token', { token: 'test-token' });
     if (!state.userInfo || state.userInfo.snCode !== 'mock001') throw new Error('token 登录态异常');

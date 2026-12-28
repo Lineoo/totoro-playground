@@ -44,6 +44,7 @@
       <p class="hint">启动环境模拟服务后再继续登录。</p>
       <div id="stepShellState" class="login-state"><span class="muted">读取中...</span></div>
       <button id="stepShellBtn" class="wide" data-op="start" data-service="shell" data-goto-step="1" disabled>启动</button>
+      <button id="simStartBtn" class="wide ghost" disabled>仿真启动</button>
     </div>
   </section>
 
@@ -55,13 +56,13 @@
       <div id="loginState" class="login-state"><span class="muted">尚未登录</span></div>
       <div class="buttons center">
         <button id="loginBtn" data-action="token" data-goto-step="2">登录</button>
+        <button id="randomTokenBtn" class="ghost">随机 token</button>
         <button id="logoutBtn" data-action="logout" hidden>退出登录</button>
-        <button id="useBackend" class="ghost">填入仿真后端</button>
       </div>
       <details class="more">
         <summary>高级选项</summary>
         <div class="row2">
-          <label>baseUrl<input id="baseUrl" type="text" placeholder="可选，学校后端地址"></label>
+          <label>baseUrl<input id="baseUrl" type="text" placeholder="可选，覆盖 shell 当前后端"></label>
           <label>schoolCode<input id="schoolCode" type="text" placeholder="可选，学校代码"></label>
         </div>
         <label>直接提供 userInfo JSON（跳过请求）<textarea id="userInfo" rows="3" placeholder='{"snCode":"...","studentName":"..."}'></textarea></label>
@@ -159,8 +160,13 @@
       </section>
 
       <section class="panel">
-        <h2>请求记录 <span id="reqCount" class="muted"></span></h2>
-        <div id="requests" class="requests"><p class="muted">暂无请求</p></div>
+        <h2>网络请求</h2>
+        <p class="hint">入站是客户端发给 shell 的控制请求（不含状态轮询），出站是 shell 发给后端的请求；展开可查看返回内容。</p>
+        <div class="sub-tabs" id="shellReqTabs">
+          <button class="sub-tab" data-req-tab="in">入站 <span id="inboundCount" class="muted"></span></button>
+          <button class="sub-tab active" data-req-tab="out">出站 <span id="reqCount" class="muted"></span></button>
+        </div>
+        <div id="requests" class="requests"><p class="muted">暂无数据</p></div>
       </section>
     </section>
 
@@ -236,12 +242,28 @@
     <div id="service-backend" class="services"><p class="muted">读取中...</p></div>
   </section>
 
-  <section class="panel">
-    <h2>仿真后端 <span id="backendUrl" class="muted"></span> <span id="backendCount" class="muted"></span></h2>
-    <p class="hint">显示仿真后端收到的请求，含请求头和请求体。</p>
-    <div class="buttons"><button id="backendClear" class="ghost">清空记录</button></div>
-    <div id="backendRequests" class="requests"><p class="muted">暂无数据</p></div>
-  </section>
+  <div class="grid">
+    <section class="col">
+      <section class="panel">
+        <h2>状态</h2>
+        <div class="placeholder-note">仿真后端状态占位</div>
+      </section>
+
+      <section class="panel">
+        <h2>入站请求 <span id="backendUrl" class="muted"></span> <span id="backendCount" class="muted"></span></h2>
+        <p class="hint">仿真后端收到的请求，含请求头、请求体和返回内容。</p>
+        <div class="buttons"><button id="backendClear" class="ghost">清空记录</button></div>
+        <div id="backendRequests" class="requests"><p class="muted">暂无数据</p></div>
+      </section>
+    </section>
+
+    <section class="col">
+      <section class="panel">
+        <h2>出站请求</h2>
+        <div class="placeholder-note">backend 目前不主动发起网络请求，占位。</div>
+      </section>
+    </section>
+  </div>
 </main>
 
 <script src="/leaflet/leaflet.js"></script>

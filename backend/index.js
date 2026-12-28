@@ -100,21 +100,22 @@ function createServer(opts) {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname === '/_debug/requests') {
-        if (req.method === 'GET') return reply(res, { requests });
+        if (req.method === 'GET') return reply(res, { inbound: requests });
         if (req.method === 'DELETE') {
           requests.length = 0;
-          return reply(res, { requests });
+          return reply(res, { inbound: requests });
         }
         return reply(res, { error: '只支持 GET / DELETE' }, 405);
       }
 
       const buffer = (req.method === 'GET' || req.method === 'HEAD') ? Buffer.alloc(0) : await readBody(req);
       const body = parseBody(buffer, req.headers['content-type']);
-      requests.push({ at: Date.now(), method: req.method, url: req.url, headers: req.headers, body });
+      const response = answer(url.pathname, originOf(req));
+      requests.push({ at: Date.now(), method: req.method, url: req.url, headers: req.headers, body, response: { status: 200, body: response } });
       if (requests.length > MAX_REQUESTS) requests.shift();
       if (o.log) console.log(new Date().toISOString(), req.method, req.url);
 
-      return reply(res, answer(url.pathname, originOf(req)), 200);
+      return reply(res, response, 200);
     } catch (e) {
       const status = e && e.status || 500;
       console.error('backend 失败:', e && e.message || e);

@@ -96,7 +96,7 @@ function localTarget(url) {
 function createManager(shell, backend) {
   const entries = new Map();
   for (const def of [
-    { key: 'shell', url: shell, script: path.join(__dirname, '..', 'shell', 'index.js'), health: '/state' },
+    { key: 'shell', url: shell, script: path.join(__dirname, '..', 'shell', 'index.js'), health: '/_debug/state' },
     { key: 'backend', url: backend, script: path.join(__dirname, '..', 'backend', 'index.js'), health: '/_debug/requests' },
   ]) {
     entries.set(def.key, { ...def, target: localTarget(def.url), child: null, alive: false, stopping: false, error: null });
@@ -136,10 +136,10 @@ function createManager(shell, backend) {
     return false;
   }
 
-  function spawnChild(e) {
+  function spawnChild(e, args) {
     e.stopping = false;
     e.error = null;
-    const child = spawn(process.execPath, [e.script, '--host', e.target.host, '--port', String(e.target.port)], {
+    const child = spawn(process.execPath, [e.script, '--host', e.target.host, '--port', String(e.target.port), ...(args || [])], {
       cwd: path.dirname(e.script),
       stdio: 'ignore',
     });
@@ -175,12 +175,18 @@ function createManager(shell, backend) {
     return Object.fromEntries(list.map((s) => [s.name, s]));
   }
 
-  async function start(key) {
+  async function start(key, options) {
     const e = entry(key);
     if (e.alive) throw Object.assign(new Error(key + ' 已在运行'), { status: 409 });
     if (!e.target) throw Object.assign(new Error('只能管理本机 http 地址: ' + e.url), { status: 400 });
     if (await reachable(e)) throw Object.assign(new Error(key + ' 已在运行（不是 client 启动的）'), { status: 409 });
-    spawnChild(e);
+    const args = [];
+    if (key === 'shell' && options && options.baseUrl) {
+      const baseUrl = String(options.baseUrl).trim().replace(/\/+$/, '');
+      if (!/^https?:\/\//i.test(baseUrl)) throw Object.assign(new Error('baseUrl 必须是 http/https 地址'), { status: 400 });
+      args.push('--base-url', baseUrl);
+    }
+    spawnChild(e, args);
     if (!await waitReady(e)) {
       const message = e.error || '启动超时';
       await stop(key);
@@ -267,7 +273,16 @@ function createServer(shell, backend) {
 
       const serviceRoute = pathname.match(/^\/api\/services\/([^/]+)\/(start|stop)$/);
       if (serviceRoute && req.method === 'POST') {
-        const service = serviceRoute[2] === 'start' ? await manager.start(serviceRoute[1]) : await manager.stop(serviceRoute[1]);
+        let body = {};
+        if (serviceRoute[2] === 'start') {
+          const raw = await readBody(req, 1024 * 1024);
+          if (raw.length) {
+            try { body = JSON.parse(raw.toString('utf8')); } catch (e) {
+              return send(res, 400, { error: '请求体不是合法 JSON' });
+            }
+          }
+        }
+        const service = serviceRoute[2] === 'start' ? await manager.start(serviceRoute[1], body) : await manager.stop(serviceRoute[1]);
         return send(res, 200, { service, services: await manager.allStatus() });
       }
 
@@ -296,7 +311,7 @@ if (require.main === module) {
     } else {
       const server = createServer(opts.shell, opts.backend);
       server.listen(opts.port, opts.host, () => {
-        console.log('远程遥控 on http://' + opts.host + ':' + opts.port + ' -> shell ' + opts.shell + ' / backend ' + opts.backend);
+        console.log('client on http://' + opts.host + ':' + opts.port + ' -> shell ' + opts.shell + ' / backend ' + opts.backend);
       });
       const shutdown = () => server.manager.stopAll().finally(() => process.exit(130));
       process.on('SIGINT', shutdown);
