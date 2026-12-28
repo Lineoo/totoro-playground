@@ -16,6 +16,8 @@ API（JSON）:
   GET    /state                    读取手机当前状态
   GET    /events                   读取小程序对手机状态的动作记录
   DELETE /events                   清空动作记录
+  GET    /requests                 读取 shell 发给后端的出站请求
+  DELETE /requests                 清空出站请求记录
   POST   /token                    { token, baseUrl?, schoolCode?, userInfo? }
   POST   /logout                   退出登录
   POST   /location                 { latitude, longitude, accuracy?, speed?, altitude? }
@@ -98,6 +100,13 @@ function createServer(phone) {
       if (method === 'DELETE' && pathname === '/events') {
         phone.events.length = 0;
         return send(res, 200, { events: [] });
+      }
+      if (method === 'GET' && pathname === '/requests') {
+        return send(res, 200, { outbound: phone.requests });
+      }
+      if (method === 'DELETE' && pathname === '/requests') {
+        phone.requests.length = 0;
+        return send(res, 200, { outbound: [] });
       }
       if (method === 'GET' && pathname === '/route') {
         return send(res, 200, await phone.loadRoute({ runType: url.searchParams.get('runType') }));

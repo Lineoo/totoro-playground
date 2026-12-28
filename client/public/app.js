@@ -3,11 +3,13 @@ const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' }
 
 let lastState = '';
 let lastEvents = '';
+let lastRequests = '';
 let lastBackend = '';
 let lastBackendState = '';
 let lastServices = '';
 let config = {};
 let loading = false;
+const openKeys = new Set();
 let grabBusy = false;
 const TAB_NOTES = {
   advanced: '高级操作面板尚未实现。',
@@ -86,6 +88,22 @@ function fmtTime(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return String(ts);
   return d.toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+function downloadJson(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function exportStamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-');
 }
 
 function stateHtml(s) {
@@ -215,6 +233,29 @@ function eventsHtml(events) {
     ${badge(ev.label || ev.type, EVENT_KINDS[ev.type] || '')}
     ${ev.detail ? `<span class="detail">${esc(ev.detail)}</span>` : ''}
   </div>`).join('');
+}
+
+function outboundHtml(requests) {
+  const list = requests.slice(-100).reverse();
+  if (!list.length) return '<p class="muted">暂无请求</p>';
+  return list.map((req) => {
+    const key = `${req.at}|${req.method}|${req.url}`;
+    const ok = req.status >= 200 && req.status < 300;
+    const payload = JSON.stringify({
+      ...(req.error ? { error: req.error } : {}),
+      ...(req.status !== undefined ? { status: req.status } : {}),
+      ...(req.data !== undefined ? { response: req.data } : {}),
+    }, null, 2);
+    return `<details class="req" data-key="${esc(key)}"${openKeys.has(key) ? ' open' : ''}>
+      <summary>
+        <span class="t">${esc(fmtTime(req.at))}</span>
+        <span class="m">${esc(req.method)}</span>
+        <span class="st ${req.error ? 'bad' : (ok ? 'ok' : 'warn')}">${esc(req.error ? 'ERR' : req.status ?? '-')}</span>
+        <span class="u">${esc(req.url)}</span>
+      </summary>
+      <pre>${esc(payload)}</pre>
+    </details>`;
+  }).join('');
 }
 
 function beginMpRun() {
@@ -434,12 +475,29 @@ async function refreshEvents() {
   }
 }
 
+async function refreshRequests() {
+  try {
+    const data = await api('/api/shell/requests');
+    const requests = data.outbound || [];
+    $('outboundCount').textContent = requests.length + ' 条';
+    const sig = JSON.stringify(requests);
+    if (sig === lastRequests) return;
+    lastRequests = sig;
+    $('outboundRequests').innerHTML = outboundHtml(requests);
+  } catch (e) {
+    if (e && e.web) webConnected = false;
+    lastRequests = '';
+    $('outboundCount').textContent = '不可用';
+    $('outboundRequests').innerHTML = `<p class="muted">无法读取出站请求: ${esc(e.message)}</p>`;
+  }
+}
+
 async function load(force) {
   if (loading) return;
   if (!force && (!($('autoRefresh').checked) || document.hidden)) return;
   loading = true;
   try {
-    await Promise.all([refreshState(), refreshEvents(), refreshBackend(), refreshServices()]);
+    await Promise.all([refreshState(), refreshEvents(), refreshRequests(), refreshBackend(), refreshServices()]);
   } catch (e) {
     if (e && e.web) webConnected = false;
     updateControls();
@@ -1084,6 +1142,15 @@ $('backendClear').addEventListener('click', async () => {
   }
 });
 
+$('backendExport').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/backend/requests');
+    downloadJson('backend-inbound-' + exportStamp() + '.json', data);
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+});
+
 $('backendRefresh').addEventListener('click', async () => {
   await refreshBackend();
 });
@@ -1114,11 +1181,44 @@ $('eventClear').addEventListener('click', async () => {
   }
 });
 
+$('outboundClear').addEventListener('click', async () => {
+  try {
+    await api('/api/shell/requests', { method: 'DELETE' });
+    lastRequests = '';
+    openKeys.clear();
+    await refreshRequests();
+    notice('出站请求已清空', 'ok');
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+});
+
+$('outboundExport').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/shell/requests');
+    downloadJson('shell-outbound-' + exportStamp() + '.json', data);
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+});
+
 $('mpMessages').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-mp-close]');
   if (!btn) return;
   mpPrompts = mpPrompts.filter((p) => p.key !== btn.dataset.mpClose);
   renderMpMessages();
+});
+
+$('outboundRequests').addEventListener('click', (event) => {
+  const summary = event.target.closest('summary');
+  if (!summary) return;
+  const details = summary.parentElement;
+  const key = details && details.dataset.key;
+  if (!key) return;
+  requestAnimationFrame(() => {
+    if (details.open) openKeys.add(key);
+    else openKeys.delete(key);
+  });
 });
 
 document.addEventListener('visibilitychange', () => {

@@ -195,6 +195,16 @@
         <div id="events" class="events"><p class="muted">暂无动作</p></div>
       </section>
 
+      <section class="panel">
+        <h2>出站流量 <span id="outboundCount" class="muted"></span></h2>
+        <p class="hint">shell 发给学校后端的请求，展开可查看返回内容。</p>
+        <div class="buttons">
+          <button id="outboundClear" class="ghost">清空记录</button>
+          <button id="outboundExport" class="ghost">导出记录</button>
+        </div>
+        <div id="outboundRequests" class="requests"><p class="muted">暂无请求</p></div>
+      </section>
+
     </section>
 
     <section class="col controls">
@@ -279,7 +289,10 @@
       <section class="panel">
         <h2>入站请求 <span id="backendUrl" class="muted"></span> <span id="backendCount" class="muted"></span></h2>
         <p class="hint">仿真后端收到的请求，含请求头、请求体和返回内容。</p>
-        <div class="buttons"><button id="backendClear" class="ghost">清空记录</button></div>
+        <div class="buttons">
+          <button id="backendClear" class="ghost">清空记录</button>
+          <button id="backendExport" class="ghost">导出记录</button>
+        </div>
         <div id="backendRequests" class="requests"><p class="muted">暂无数据</p></div>
       </section>
     </section>

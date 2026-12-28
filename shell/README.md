@@ -36,6 +36,8 @@ node index.js
 - `GET /state` 读取手机当前状态
 - `GET /events` 读取小程序对手机状态的动作记录（读取 GPS、传感器、相机、弹窗提示等，最多保留 500 条）
 - `DELETE /events` 清空动作记录
+- `GET /requests` 读取 shell 发给后端的出站请求记录（最多保留 500 条）
+- `DELETE /requests` 清空出站请求记录
 
 `/state` 大致结构：
 

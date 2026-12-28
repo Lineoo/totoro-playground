@@ -201,6 +201,7 @@ class Phone {
   }
 
   get events() { return this.runtime.events; }
+  get requests() { return this.runtime.requests; }
 
   async setToken(input) {
     const o = input || {};

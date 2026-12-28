@@ -68,6 +68,24 @@ shell 默认监听 `http://127.0.0.1:18081`。
 
 清空动作记录，返回 `{ "events": [] }`。
 
+### GET `/requests`
+
+返回 shell 发给学校后端的出站请求记录，最多保留 500 条：
+
+```json
+{
+  "outbound": [
+    { "url": "...", "method": "POST", "at": 1767000000000, "status": 200, "data": {} }
+  ]
+}
+```
+
+请求失败时没有 `status`，改为 `error` 字符串。
+
+### DELETE `/requests`
+
+清空出站请求记录，返回 `{ "outbound": [] }`。
+
 ### POST `/token`
 
 设置 token，拉取学生信息并写入模拟存储。
@@ -501,8 +519,9 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 请求 `http://127.0.0.1:18082/api/shell/<路径>` 会去掉 `/api/shell` 前缀，转发到 shell 的 `/<路径>`。例如：
 
 ```text
-GET  /api/shell/state -> GET  http://127.0.0.1:18081/state
-POST /api/shell/token -> POST http://127.0.0.1:18081/token
+GET  /api/shell/state    -> GET  http://127.0.0.1:18081/state
+GET  /api/shell/requests -> GET  http://127.0.0.1:18081/requests
+POST /api/shell/token    -> POST http://127.0.0.1:18081/token
 ```
 
 ### `/api/backend/*`
