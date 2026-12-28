@@ -1,139 +1,159 @@
 # 咱聊贝壳 #
 
-这个壳子直接加载 `../app/app-service.js` 里的原始 `pages/run/index.js` 模块，用一个轻量微信运行时模拟 `wx` API，让你在命令行里注入：
+这个壳子是一个常驻的模拟手机服务器：内部持有一台“手机”的状态（微信运行时、跑步页实例、登录态、GPS、传感器、摄像头照片），外部通过 HTTP API 修改这些状态并观察运行结果。
 
-- 自定义 token
-- 自定义坐标序列（GPX 或文本）
-- 可选的学校后端地址、跑步类型、回放速度
-
-它会完整走原始跑步页的开跑、定位处理、离场保护、结束、成绩提交和轨迹详情上传逻辑。它不渲染页面，也不实现摄像头、音频播放和传感器采集。
+它直接加载 `../app/app-service.js` 里的原始 `pages/run/index.js` 模块，完整走原始跑步页的开跑、定位处理、离场保护、结束、成绩提交和轨迹详情上传逻辑。不渲染页面。
 
 ## 环境
 
 - Node.js 18 或更高
 - 无第三方依赖
 
-## 快速开始
+## 启动
 
 ```sh
-cd /tmp/dsh/longmao/shell
-
-LONGMAO_TOKEN='你的 token' \
-node index.js --track /path/to/your-track.gpx
+cd shell
+node index.js
 ```
 
-建议用环境变量传 token，避免出现在 shell 历史和进程参数里。
-
-如果学校使用独立后端：
-
-```sh
-node index.js --token '...' --track track.gpx --base-url https://your-school-domain
-```
-
-或只给学校代码，让壳子从默认后端查学校列表里的 `domainUrl`：
-
-```sh
-node index.js --token '...' --track track.gpx --school-code 10300
-```
-
-默认后端是 `https://wxxcx.xtotoro.com`。
-
-## 坐标序列格式
-
-### GPX
-
-支持 `<trkpt>`、`<rtept>`、`<wpt>`，会读取 `lat`、`lon` 和可选 `<time>`。
-
-### 文本
-
-每行一个点：
-
-```
-lat,lng
-lat,lng,time
-```
-
-例子：
-
-```
-32.00000,118.00000
-32.00005,118.00000,2026-01-01T08:00:02Z
-32.00010,118.00000,1767225604
-```
-
-- 支持逗号、空格或分号分隔。
-- 行首 `#` 或 `//` 视为注释。
-- `time` 可以是 ISO 时间、Unix 秒或毫秒；没有时间时按 `--speed` 计算间隔。
-
-回放是**实时**的：有 `<time>` 就按时间差等待，没有就按两点距离除以 `--speed` 等待。壳子不会伪造系统时间，也不会加速回放。
-
-## 常用选项
+默认监听 `http://127.0.0.1:18081`。
 
 ```text
---token <token>          token，或使用 LONGMAO_TOKEN 环境变量
---track <文件>           必填，GPX 或文本坐标序列
---base-url <url>         学校后端地址，默认 https://wxxcx.xtotoro.com
---school-code <code>     自动从学校列表找 domainUrl
---run-type <0|2|3>       0 阳光跑任务（默认），2 自由跑，3 自助耐力跑
---speed <m/s>            无时间戳轨迹的回放速度，默认 3.0
---min-interval <ms>      相邻点最小等待，默认 200
---max-interval <ms>      相邻点最大等待，默认 60000
---user-info <文件>       直接提供学生信息，跳过 GetStudentInfoByToken
---no-offsite-guard       关闭离场自动暂停/终止保护
---keep-face-checks       保留原始人脸检查（壳子没有摄像头，通常会卡住）
---verbose                输出请求明细和每个点的进度
---help
+--port <port>       监听端口，默认 18081
+--host <host>       监听地址，默认 127.0.0.1
+--base-url <url>    固定学校后端地址，之后 POST /token 不会自动切换
+--verbose           输出请求明细
 ```
+
+默认后端是 `https://wxxcx.xtotoro.com`。`--base-url` 不传时，token 登录拿到的学生信息里如果带了学校后端，会自动切换。
+
+## API
+
+请求和响应都是 JSON。所有修改类接口成功时返回最新手机状态，失败返回 `{ "error": "..." }` 和对应的 4xx/5xx。
+
+### 状态
+
+- `GET /state` 读取手机当前状态
+- `GET /requests` 最近的网络请求记录（最多保留 500 条）
+
+`/state` 大致结构：
+
+```json
+{
+  "baseUrl": "https://wxxcx.xtotoro.com",
+  "token": "当前 token",
+  "userInfo": {},
+  "location": { "latitude": 0, "longitude": 0, "accuracy": 10, "speed": 0, "altitude": 0 },
+  "accelerometer": null,
+  "gyroscope": null,
+  "camera": { "ready": false, "bytes": 0 },
+  "run": {
+    "active": false,
+    "runType": 0,
+    "motion_status": 0,
+    "distance_data": "0.00",
+    "time_data": "00:00:00",
+    "speed_data": "0'00\"",
+    "fitDegree": 0,
+    "scantronId": "",
+    "routeReady": false,
+    "routeCount": 0,
+    "task": null,
+    "finished": false,
+    "stopping": false
+  },
+  "submission": { "main": null, "detail": null },
+  "storageKeys": ["token", "userInfo", "..."]
+}
+```
+
+### 操作
+
+```sh
+# 1. 设置 token 并拉取学生信息（也可以直接给 userInfo 跳过请求）
+curl -X POST localhost:18081/token \
+  -H 'content-type: application/json' \
+  -d '{"token":"你的 token"}'
+
+# 学校使用独立后端时
+curl -X POST localhost:18081/token \
+  -H 'content-type: application/json' \
+  -d '{"token":"...","baseUrl":"https://your-school-domain"}'
+
+# 也可以只给学校代码，让壳子查学校列表
+curl -X POST localhost:18081/token \
+  -H 'content-type: application/json' \
+  -d '{"token":"...","schoolCode":"10300"}'
+
+# 2. 设置 GPS（每次调用都会触发页面的定位回调）
+curl -X POST localhost:18081/location \
+  -H 'content-type: application/json' \
+  -d '{"latitude":32.00000,"longitude":118.00000,"accuracy":10,"speed":3}'
+
+# 3. 设置传感器（触发 onAccelerometerChange / onGyroscopeChange）
+curl -X POST localhost:18081/accelerometer -H 'content-type: application/json' -d '{"x":0.1,"y":0.2,"z":9.8}'
+curl -X POST localhost:18081/gyroscope -H 'content-type: application/json' -d '{"x":0,"y":0,"z":0.01}'
+
+# 4. 设置摄像头照片，下一次 takePhoto 会返回它
+curl -X POST localhost:18081/camera -H 'content-type: application/json' -d '{"path":"/path/to/face.jpg"}'
+# 或直接给 base64
+curl -X POST localhost:18081/camera -H 'content-type: application/json' -d '{"base64":"..."}'
+# 清空
+curl -X DELETE localhost:18081/camera
+
+# 5. 开始跑步（可选 runType: 0 阳光跑任务、2 自由跑、3 自助耐力跑）
+curl -X POST localhost:18081/run -H 'content-type: application/json' -d '{"runType":0}'
+
+# 6. 结束并提交
+curl -X POST localhost:18081/run/stop
+```
+
+其他选项：
+
+- `POST /run` 的 `faceChecks: true` 保留原始人脸检查（默认跳过；壳子没有真实相机，需要在页面请求拍照前用 `/camera` 提供照片）。
+- `POST /run` 的 `offsiteGuard: false` 关闭离场自动暂停/终止保护（默认保留）。
+- `POST /location` 的 `speed`、`accuracy`、`altitude` 都可省略。
 
 ## 它怎么工作
 
-1. 用 token 调 `GetStudentInfoByToken` 拿到 `snCode`、学校信息，写入模拟存储。
-2. 用 `lib/loader.js` 解析 `../app/app-service.js` 里的 `define(...)` 模块，加载原始 `pages/run/index.js`。
-3. `lib/wx.js` 模拟 `wx.getStorageSync/request/getLocation/onLocationChange/showModal/...`。
-4. `lib/page.js` 提供 `Page` 实例、`data` 和 `setData` 的路径更新（支持 `polyline[0].points` 这类键）。
-5. 调原页面的 `onLoad`、`onShow` 初始化任务/路线，再调 `startRun`。
-6. 按轨迹时间或距离逐点注入 `wx.onLocationChange` 回调。
-7. 轨迹结束后调原页面的 `stopRun`，由原逻辑提交 `sunRunExercises` 和 `sunRunExercisesDetail`。
+1. `lib/phone.js` 创建并持有一个 `wx` 运行时、原始跑步页实例和手机状态。
+2. `POST /token` 用 token 调 `GetStudentInfoByToken` 拿 `snCode`、学校信息，写入模拟存储。
+3. `POST /location` 更新 GPS 状态，并在跑步页注册了定位回调时直接派发。
+4. `POST /run` 解析 `../app/app-service.js` 里的 `define(...)` 模块，加载原始 `pages/run/index.js`，调 `onLoad`/`onShow` 初始化任务和路线，再调 `startRun`。
+5. 后续由外部 API 逐点注入 GPS；`POST /run/stop` 调原页面的 `stopRun`，由原逻辑提交 `sunRunExercises` 和 `sunRunExercisesDetail`。
+6. `lib/wx.js` 模拟 `wx.getStorageSync/request/getLocation/onLocationChange/showModal/...`，并给 `createCameraContext().takePhoto` 和 `getFileSystemManager().readFile` 接上 `/camera` 提供的照片。
 
 ## 默认行为里做的两处适配
 
-- **跳过客户端人脸检查**：原页面会打开摄像头拍照，壳子无法提供真实照片。默认把起跑人脸、随机中途人脸、终点人脸、手机打卡的入口绕过；服务端如果强制人脸，成绩仍可能被判定无效。传 `--keep-face-checks` 可保留原始逻辑，但会因为没有相机而停住。
+- **默认跳过客户端人脸检查**：原页面会打开摄像头拍照。默认把起跑人脸、随机中途人脸、终点人脸、手机打卡的入口绕过；服务端如果强制人脸，成绩仍可能被判定无效。`/camera` 和 `faceChecks: true` 可以把这条路径留给外部驱动。
 - **弹窗自动处理**：无人值守运行时，弹窗默认按“确认”处理，但 `重试提交`、`去打卡`、`去核验`、`去制证` 会按取消处理，避免循环重试或打开无法工作的摄像头。
 
 ## 已知限制
 
 - 不实现 `app.js` 的跨进程离线队列：`RunInfo-*` 只存在本次进程内存里，不会在下次启动自动重试历史失败成绩。
-- 不合成加速度计/陀螺仪事件。原始逻辑仍会创建 `motionAnalyzer` 并上传遥测摘要，但采样点为空。如果学校严格要求传感器特征，这次成绩可能不达标。
+- 传感器不会自动采样，只有调用 API 时才会产生事件；原始逻辑仍会创建 `motionAnalyzer` 并上传遥测摘要，但采样点为空。如果学校严格要求传感器特征，这次成绩可能不达标。
 - 设备信息固定为 `Xiaomi / Android Device / Android 14 / 微信 8.0.50`，可在 `lib/wx.js` 的 `getSystemInfoSync` 里修改。
-- 不会自动 `wx.login` 刷新 token。token 过期会在 `GetStudentInfoByToken` 阶段直接报错。
-- 不会渲染页面、不会播放音频、不会调用真实相机。
+- 不会自动 `wx.login` 刷新 token。token 过期会在 `POST /token` 阶段直接报错。
+- 不会渲染页面、不会播放音频。摄像头只提供照片文件，不做真实采集。
 - 壳子直接调用 `stopRun`，绕过 UI 的“未达里程/结束确认”，但服务端仍会按自己的规则判定。
-- 离场保护默认保留；如果导入的轨迹不是学校路线，可能触发离场暂停或终止，可用 `--no-offsite-guard` 关闭。
+- 离场保护默认保留；如果注入的坐标不是学校路线，可能触发离场暂停或终止，可用 `offsiteGuard: false` 关闭。
+- 服务默认只监听本机，没有鉴权；对外暴露前自行处理网络和访问控制。
 
 ## 自测
 
 不连真实服务，使用仓库里的 mock server：
 
 ```sh
-cd /tmp/dsh/longmao/shell
+cd shell
 node dev/run-mock.js
 ```
 
-也可以分开跑：
-
-```sh
-node dev/mock-server.js
-# 另一个终端
-node index.js --token test-token \
-  --track tracks/sample-track.txt \
-  --base-url http://127.0.0.1:18080 --speed 3
-```
-
-mock server 会返回一个假学生信息和一条与示例轨迹重合的路线，用来验证壳子能完整跑通。
+脚本会启动 mock 后端和 phone server，通过 `/token`、`/location`、`/run`、`/run/stop` 跑完一次完整提交并断言主成绩成功。
 
 ## 常见报错
 
-- `GetStudentInfoByToken 失败`：token 失效、不是该学校后端的 token，或 `--base-url` 不对。
+- `GetStudentInfoByToken 失败`：token 失效、不是该学校后端的 token，或 baseUrl 不对。
 - `没有拿到可用路线/任务`：当前没有任务、不在任务日期内，或学校后端不对。
-- `未能进入跑步状态`：看前面的 `[modal]` 日志；常见是未到任务时间、起点离路线太远、`startUpNote` 服务端拒绝。
-- 主成绩 `ok=false`：看输出的 `code/status/msg`，必要时检查 `RunInfo-*` 和 `--verbose` 日志。
+- `未能进入跑步状态`：看前面的 `[modal]` 日志；常见是未到任务时间、起点离路线太远、`startUpNote` 服务端拒绝。跑步前先设置一个在路线附近的 GPS。
+- 主成绩 `ok=false`：看 `/state` 里的 `submission` 和 `/requests`，必要时加 `--verbose`。
+- `没有这个接口`：检查方法和路径。

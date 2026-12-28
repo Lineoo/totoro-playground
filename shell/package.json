@@ -2,13 +2,18 @@
   "name": "longmao-shell",
   "version": "0.1.0",
   "private": true,
-  "description": "Node 无头壳子：加载龙猫体育锻炼小程序原始跑步页，注入 token 和坐标序列",
+  "description": "Node 常驻模拟手机服务器：持有微信运行时与跑步页状态，通过 HTTP API 控制 token、GPS、传感器和摄像头",
   "main": "index.js",
-  "bin": { "longmao-shell": "index.js" },
+  "bin": {
+    "longmao-shell": "index.js"
+  },
   "scripts": {
     "start": "node index.js",
     "mock": "node dev/mock-server.js",
+    "test": "node dev/run-mock.js",
     "mock:run": "node dev/run-mock.js"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

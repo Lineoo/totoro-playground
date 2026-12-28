@@ -1,5 +1,6 @@
 const DEFAULT_BASE = 'https://wxxcx.xtotoro.com';
 const PERIODIC = ['/getRunPointList', '/getRunPointListAbnormal', '/getCameraPolling'];
+const CAMERA_PATH = 'wxfile://tmp/camera.jpg';
 
 function clone(value) {
   if (value === undefined) return undefined;
@@ -60,6 +61,7 @@ function createWx(options) {
   const gyroHandlers = [];
   const state = {
     location: opt.initialLocation || { latitude: 0, longitude: 0, accuracy: 10 },
+    camera: null,
     pending: 0,
     loginTried: false,
     lastRedirect: null,
@@ -142,6 +144,7 @@ function createWx(options) {
           info.status = res.status;
           info.data = data;
           requests.push(info);
+          if (requests.length > 500) requests.splice(0, requests.length - 500);
           if (!quiet) {
             const tag = data && (data.code !== undefined || data.status !== undefined)
               ? ` code=${data.code !== undefined ? data.code : ''} status=${data.status !== undefined ? data.status : ''}`
@@ -158,6 +161,7 @@ function createWx(options) {
           clearTimeout(timer);
           info.error = String(err && err.message || err);
           requests.push(info);
+          if (requests.length > 500) requests.splice(0, requests.length - 500);
           log(`[net] !! ${shortUrl(url)} ${info.error}`);
           if (typeof o.fail === 'function') o.fail({ errMsg: 'request:fail ' + info.error });
           if (typeof o.complete === 'function') o.complete({ errMsg: 'request:fail ' + info.error });
@@ -274,7 +278,13 @@ function createWx(options) {
         takePhoto(opts) {
           const o = opts || {};
           setImmediate(() => {
-            if (typeof o.fail === 'function') o.fail({ errMsg: 'takePhoto:fail camera not available in shell' });
+            if (state.camera && state.camera.base64) {
+              const result = { tempImagePath: CAMERA_PATH };
+              if (typeof o.success === 'function') o.success(result);
+              if (typeof o.complete === 'function') o.complete(result);
+              return;
+            }
+            if (typeof o.fail === 'function') o.fail({ errMsg: 'takePhoto:fail no camera photo' });
             if (typeof o.complete === 'function') o.complete({});
           });
         },
@@ -286,7 +296,16 @@ function createWx(options) {
         readFile(opts) {
           const o = opts || {};
           setImmediate(() => {
-            if (typeof o.fail === 'function') o.fail({ errMsg: 'readFile:fail filesystem not available in shell' });
+            if (o.filePath === CAMERA_PATH && state.camera && state.camera.base64) {
+              const data = o.encoding === 'base64'
+                ? state.camera.base64
+                : Buffer.from(state.camera.base64, 'base64');
+              const result = { data };
+              if (typeof o.success === 'function') o.success(result);
+              if (typeof o.complete === 'function') o.complete(result);
+              return;
+            }
+            if (typeof o.fail === 'function') o.fail({ errMsg: 'readFile:fail ' + (o.filePath || '') });
             if (typeof o.complete === 'function') o.complete({});
           });
         },
@@ -374,10 +393,11 @@ function createWx(options) {
 
   function emitAccelerometer(data) { for (const cb of accelHandlers.slice()) cb(data); }
   function emitGyroscope(data) { for (const cb of gyroHandlers.slice()) cb(data); }
+  function setCamera(photo) { state.camera = photo && photo.base64 ? { base64: String(photo.base64) } : null; }
 
   function pending() { return state.pending; }
 
-  return { wx, storage, state, requests, emitLocation, emitAccelerometer, emitGyroscope, pending, baseUrl, locationHandlers };
+  return { wx, storage, state, requests, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers };
 }
 
-module.exports = { createWx, DEFAULT_BASE, clone };
+module.exports = { createWx, DEFAULT_BASE, clone, CAMERA_PATH };

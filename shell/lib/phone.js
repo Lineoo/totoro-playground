@@ -1,0 +1,407 @@
+const fs = require('fs');
+const path = require('path');
+const { createWx, DEFAULT_BASE, clone } = require('./wx');
+const { createPage } = require('./page');
+const { Loader } = require('./loader');
+
+const APP_SERVICE = path.join(__dirname, '../../app/app-service.js');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function error(message, status) {
+  return Object.assign(new Error(message), { status: status || 400 });
+}
+
+function isOk(data) {
+  if (!data || typeof data !== 'object') return false;
+  const code = data.code === undefined || data.code === null ? '' : String(data.code);
+  const status = data.status === undefined || data.status === null ? '' : String(data.status);
+  return code === '0' || code === '00' || status === '0' || status === '00';
+}
+
+async function fetchJson(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), (options && options.timeout) || 15000);
+  try {
+    const res = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+    const text = await res.text();
+    let data = text;
+    try { data = JSON.parse(text); } catch (e) {}
+    return { statusCode: res.status, data };
+  } catch (e) {
+    const cause = e && e.cause && (e.cause.code || e.cause.message);
+    throw error('请求失败 ' + url + ': ' + (e && e.message || e) + (cause ? ' (' + cause + ')' : ''), 502);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function normalizeBase(url) {
+  const s = String(url || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
+async function discoverBase(schoolCode) {
+  const url = DEFAULT_BASE + '/wxapi/platform/active/getSunRunSchoolList';
+  const res = await fetchJson(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json;charset=UTF-8' },
+    body: JSON.stringify({}),
+  });
+  if (res.statusCode < 200 || res.statusCode >= 300) throw error('学校列表 HTTP ' + res.statusCode, 502);
+  const list = res.data && (res.data.body || res.data.obj || res.data.data);
+  if (!Array.isArray(list)) throw error('学校列表响应格式异常', 502);
+  const hit = list.find((s) => String(s.schoolCode) === String(schoolCode));
+  if (!hit) throw error('学校列表里没有 schoolCode=' + schoolCode, 404);
+  const base = normalizeBase(hit.domainUrl || hit.baseUrl || hit.url);
+  if (!base) throw error('学校没有 domainUrl', 502);
+  return base;
+}
+
+async function fetchUserInfo(baseUrl, token) {
+  const url = baseUrl + '/wxxcx/platform/serverlist/GetStudentInfoByToken';
+  const res = await fetchJson(url, {
+    method: 'GET',
+    headers: {
+      'content-type': 'application/json;charset=UTF-8',
+      Authorization: 'Bearer ' + token,
+    },
+  });
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw error('GetStudentInfoByToken HTTP ' + res.statusCode + '，token 可能失效', 502);
+  }
+  const data = res.data;
+  if (!isOk(data)) {
+    const msg = data && (data.msg || data.message) || 'token 无效或尚未绑定';
+    throw error('GetStudentInfoByToken 失败: ' + msg + ' (code=' + (data && data.code) + ', status=' + (data && data.status) + ')', 502);
+  }
+  let info = data.obj || data.body || data.data;
+  if (typeof info === 'string') {
+    try { info = JSON.parse(info); } catch (e) { throw error('userInfo 不是 JSON 对象', 502); }
+  }
+  if (!info || typeof info !== 'object') throw error('响应里没有学生信息 obj', 502);
+  return info;
+}
+
+function makeLogger(verbose) {
+  return {
+    info: (...args) => console.log(...args),
+    debug: (...args) => { if (verbose) console.log(...args); },
+    error: (...args) => console.error(...args),
+  };
+}
+
+function modalDecider(o) {
+  const confirmText = String(o.confirmText || '');
+  if (confirmText.includes('重试提交')) return { confirm: false, cancel: true };
+  if (confirmText.includes('去打卡') || confirmText.includes('去核验') || confirmText.includes('去制证')) return { confirm: false, cancel: true };
+  return { confirm: true, cancel: false };
+}
+
+async function waitFor(fn, timeoutMs, intervalMs) {
+  const start = Date.now();
+  while (true) {
+    let value;
+    try { value = fn(); } catch (e) { value = false; }
+    if (value) return true;
+    if (Date.now() - start >= timeoutMs) return false;
+    await sleep(intervalMs || 200);
+  }
+}
+
+async function waitIdle(runtime, quietMs, timeoutMs) {
+  const start = Date.now();
+  let zeroSince = 0;
+  while (Date.now() - start < timeoutMs) {
+    if (runtime.pending() === 0) {
+      if (!zeroSince) zeroSince = Date.now();
+      if (Date.now() - zeroSince >= quietMs) return true;
+    } else {
+      zeroSince = 0;
+    }
+    await sleep(100);
+  }
+  return false;
+}
+
+function applyFaceBypass(page) {
+  if (page.data.sunrunConfig) page.data.sunrunConfig.sunrunStartFace = '0';
+  if (page.data.sunrunlimiting) page.data.sunrunlimiting.faceFlag = '0';
+  page.data.needRandomFaceCheck = false;
+  page.data.enduranceWaitingEndFace = false;
+  page.pendingFaceCheck = false;
+  page._faceExpireTime = 0;
+
+  page.checkFaceMiddleStatusAndTrigger = function () {};
+  page.triggerRandomFaceCheck = function () {};
+  page.startBackgroundFaceReminder = function () {};
+  page.setNextRandomDistance = function () {};
+  page.showRandomFaceCameraOnly = function () {};
+  page.checkStartFace = function () {};
+  page.checkEndFace = function () {};
+  page.triggerEnduranceAutoFinish = function (km, timeStr) {
+    this._enduranceAutoTriggered = true;
+    this._enduranceLockedTimeStr = timeStr || this.data.time_data;
+    this.stopRun({ enduranceAuto: true, lockedTimeStr: this._enduranceLockedTimeStr });
+  };
+}
+
+function applyOffsiteBypass(page) {
+  page.isOffsiteGuardApplicableForRoute = function () { return false; };
+  page.isOffsiteGuardEnabled = function () { return false; };
+  page.shouldMonitorOffsite = function () { return false; };
+}
+
+class Phone {
+  constructor(opts) {
+    const o = opts || {};
+    this.logger = makeLogger(!!o.verbose);
+    this.verbose = !!o.verbose;
+    this.basePinned = !!normalizeBase(o.baseUrl);
+    this.baseUrl = normalizeBase(o.baseUrl) || DEFAULT_BASE;
+    this.page = null;
+    this.running = false;
+    this.accelerometer = null;
+    this.gyroscope = null;
+    this.runtime = createWx({
+      storage: { hasReadLocationGuide: true, vibrate: true },
+      baseUrl: this.baseUrl,
+      initialLocation: { latitude: 0, longitude: 0, accuracy: 10, speed: 0 },
+      logger: this.logger,
+      verbose: this.verbose,
+      modalDecider,
+    });
+
+    const phone = this;
+    global.wx = this.runtime.wx;
+    global.getApp = () => ({
+      globalData: {
+        host: phone.baseUrl,
+        userInfo: phone.runtime.storage.get('userInfo'),
+      },
+    });
+    global.getCurrentPages = () => [];
+    global.Page = (cfg) => { global.__capturedPage = cfg; };
+    global.App = (cfg) => { global.__capturedApp = cfg; };
+    global.Component = () => {};
+    global.Behavior = () => {};
+    global.getRegExp = (...args) => new RegExp(...args);
+    global.getDate = (...args) => new Date(...args);
+  }
+
+  get requests() { return this.runtime.requests; }
+
+  async setToken(input) {
+    const o = input || {};
+    const token = String(o.token || '').trim().replace(/^Bearer\s+/i, '');
+    if (!token) throw error('token 不能为空');
+    let baseUrl = normalizeBase(o.baseUrl) || this.baseUrl;
+    if (normalizeBase(o.baseUrl)) this.basePinned = true;
+    if (!normalizeBase(o.baseUrl) && o.schoolCode) baseUrl = await discoverBase(o.schoolCode);
+    let userInfo = o.userInfo;
+    if (typeof userInfo === 'string') {
+      try { userInfo = JSON.parse(userInfo); } catch (e) { throw error('userInfo 不是合法 JSON'); }
+    }
+    if (!userInfo) userInfo = await fetchUserInfo(baseUrl, token);
+    if (!userInfo || typeof userInfo !== 'object') throw error('userInfo 必须是对象');
+    if (!userInfo.snCode) throw error('学生信息里没有 snCode');
+    if (!o.baseUrl && !this.basePinned) {
+      const candidate = normalizeBase(userInfo.schoolBaseUrl || userInfo.domainUrl || userInfo.baseUrl);
+      if (candidate) baseUrl = candidate;
+    }
+    this.baseUrl = baseUrl;
+    this.runtime.baseUrl = baseUrl;
+    const storage = this.runtime.storage;
+    storage.set('token', token);
+    storage.set('userInfo', clone(userInfo));
+    storage.set('schoolBaseUrl', baseUrl);
+    storage.set('schoolCodeBase', userInfo.schoolCode || '');
+    storage.set('schoolNameBase', userInfo.schoolName || '');
+    return this.snapshot();
+  }
+
+  setLocation(input) {
+    const o = input || {};
+    const latitude = Number(o.latitude);
+    const longitude = Number(o.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw error('latitude/longitude 必须是数字');
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) throw error('latitude/longitude 超出范围');
+    const location = {
+      latitude,
+      longitude,
+      accuracy: Number.isFinite(Number(o.accuracy)) ? Number(o.accuracy) : 10,
+      speed: Number.isFinite(Number(o.speed)) ? Number(o.speed) : 0,
+      altitude: Number.isFinite(Number(o.altitude)) ? Number(o.altitude) : 0,
+    };
+    const handled = this.runtime.emitLocation(location);
+    if (!handled && this.page && typeof this.page.handleLocationChange === 'function') {
+      this.page.handleLocationChange(location);
+    }
+    return this.snapshot();
+  }
+
+  setSensor(kind, input) {
+    const o = input || {};
+    const data = { x: Number(o.x), y: Number(o.y), z: Number(o.z) };
+    if (![data.x, data.y, data.z].every(Number.isFinite)) throw error('x/y/z 必须是数字');
+    if (o.timestamp !== undefined) data.timestamp = Number(o.timestamp);
+    if (kind === 'accelerometer') {
+      this.accelerometer = data;
+      this.runtime.emitAccelerometer(clone(data));
+    } else {
+      this.gyroscope = data;
+      this.runtime.emitGyroscope(clone(data));
+    }
+    return this.snapshot();
+  }
+
+  setCamera(input) {
+    const o = input || {};
+    let base64 = o.base64 || o.data || '';
+    if (!base64 && o.path) {
+      try {
+        base64 = fs.readFileSync(String(o.path)).toString('base64');
+      } catch (e) {
+        throw error('读取照片失败: ' + (e && e.message || e));
+      }
+    }
+    if (!base64) throw error('需要 base64/data 或 path');
+    this.runtime.setCamera({ base64 });
+    return this.snapshot();
+  }
+
+  clearCamera() {
+    this.runtime.setCamera(null);
+    return this.snapshot();
+  }
+
+  async startRun(input) {
+    const o = input || {};
+    if (this.running && this.page && this.page._runHasFinished) this.running = false;
+    if (this.running) throw error('已经在运行，先调用 POST /run/stop', 409);
+    const runType = o.runType === undefined ? 0 : Number(o.runType);
+    if (![0, 2, 3].includes(runType)) throw error('runType 只能是 0、2、3');
+    if (!this.runtime.storage.get('token')) throw error('还没有 token，先调用 POST /token');
+    if (!this.runtime.storage.get('userInfo')) throw error('还没有学生信息，先调用 POST /token');
+
+    this.running = true;
+    try {
+      if (this.page) {
+        try { if (typeof this.page.onUnload === 'function') this.page.onUnload(); } catch (e) { this.logger.error('onUnload 异常:', e); }
+      }
+      this.runtime.wx.offLocationChange();
+      this.runtime.wx.offLocationChangeError();
+      this.runtime.wx.offAccelerometerChange();
+      this.runtime.wx.offGyroscopeChange();
+      global.__capturedPage = undefined;
+      new Loader(APP_SERVICE).require('pages/run/index.js');
+      if (!global.__capturedPage) throw error('没有捕获到 pages/run/index.js 的 Page 配置', 500);
+      const page = createPage(global.__capturedPage);
+      this.page = page;
+
+      page.onLoad({ runType });
+      if (typeof page.onShow === 'function') page.onShow();
+      if (typeof page.onReady === 'function') page.onReady();
+
+      this.logger.info('等待任务和路线加载...');
+      let ready = false;
+      let freeDetected = false;
+      const waitStart = Date.now();
+      while (Date.now() - waitStart < 20000) {
+        if (page._lineLoadDone && Array.isArray(page.data.columnsLine) && page.data.columnsLine.length > 0) { ready = true; break; }
+        if (Number(page.data.runType) === 2 && this.runtime.pending() === 0 && Date.now() - waitStart > 2000) { freeDetected = true; break; }
+        await sleep(200);
+      }
+      await waitIdle(this.runtime, 300, 8000);
+      const freeRun = freeDetected || Number(page.data.runType) === 2;
+      if (!ready && !freeRun) {
+        const routeCount = Array.isArray(page.data.columnsLine) ? page.data.columnsLine.length : 0;
+        throw error('没有拿到可用路线/任务（columnsLine 数量=' + routeCount + '）', 502);
+      }
+
+      if (!o.faceChecks) applyFaceBypass(page);
+      if (o.offsiteGuard === false) applyOffsiteBypass(page);
+
+      this.logger.info('开始跑步...');
+      await page.startRun();
+      const started = await waitFor(() => page.data.motion_status === 1 || page._runHasFinished, 20000, 200);
+      if (!started || page.data.motion_status !== 1) {
+        throw error('未能进入跑步状态（motion_status=' + page.data.motion_status + '）', 502);
+      }
+      this.logger.info('跑步已开始: scantronId=' + page.data.scantronId);
+      return this.snapshot();
+    } catch (e) {
+      this.running = false;
+      throw e;
+    }
+  }
+
+  async stopRun() {
+    const page = this.page;
+    if (!page) throw error('当前没有运行中的页面');
+    if (!page._runHasFinished && !page._isStoppingRun) {
+      this.logger.info('停止并提交...');
+      await page.stopRun();
+    }
+    await waitFor(() => page._runHasFinished || !page._isStoppingRun, 30000, 250);
+    this.running = false;
+    return this.snapshot();
+  }
+
+  submission() {
+    const pick = (needle) => {
+      const req = [...this.runtime.requests].reverse().find((r) => String(r.url).includes(needle));
+      if (!req) return null;
+      const d = req.data || {};
+      return {
+        http: req.status || null,
+        ok: isOk(d),
+        code: d.code,
+        status: d.status,
+        msg: d.msg || d.message || '',
+      };
+    };
+    return {
+      main: pick('/wxxcx/sunrun/sunRunExercises'),
+      detail: pick('/wxxcx/platform/recrecord/sunRunExercisesDetail'),
+    };
+  }
+
+  snapshot() {
+    const page = this.page;
+    let run = null;
+    if (page) {
+      const d = page.data || {};
+      const task = d.sunrunlimiting || {};
+      run = {
+        active: !page._runHasFinished && !page._isStoppingRun && page.data.motion_status === 1,
+        runType: d.runType,
+        motion_status: d.motion_status,
+        distance_data: d.distance_data,
+        time_data: d.time_data,
+        speed_data: d.speed_data,
+        fitDegree: d.fitDegree,
+        scantronId: d.scantronId,
+        routeReady: !!page._lineLoadDone,
+        routeCount: Array.isArray(d.columnsLine) ? d.columnsLine.length : 0,
+        task: task.name || task.taskName || task.paperName || null,
+        finished: !!page._runHasFinished,
+        stopping: !!page._isStoppingRun,
+      };
+    }
+    const camera = this.runtime.state.camera;
+    return {
+      baseUrl: this.baseUrl,
+      token: this.runtime.storage.get('token') || '',
+      userInfo: this.runtime.storage.get('userInfo') || null,
+      location: clone(this.runtime.state.location),
+      accelerometer: clone(this.accelerometer),
+      gyroscope: clone(this.gyroscope),
+      camera: { ready: !!(camera && camera.base64), bytes: camera && camera.base64 ? camera.base64.length : 0 },
+      run,
+      submission: this.submission(),
+      storageKeys: Array.from(this.runtime.storage.keys()).sort(),
+    };
+  }
+}
+
+module.exports = { Phone };

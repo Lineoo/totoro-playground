@@ -44,4 +44,4 @@ totoro-playground/
 
 ## 遥控界面
 
-TODO 还没有做
+网页版的 shell 状态检查和控制入口，用法见 [remote/README.md](remote/README.md)。
