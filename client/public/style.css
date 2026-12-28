@@ -463,8 +463,9 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
 .leaflet-control-layers { font-size: 12px; }
 .leaflet-bar a.map-locate-link { width: auto; padding: 0 8px; }
 
-.charts { display: flex; flex-direction: column; gap: 10px; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .chart-head { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; }
+.chart-canvas { display: block; width: 100%; height: 100%; }
 .chart-body {
   position: relative;
   height: 96px;

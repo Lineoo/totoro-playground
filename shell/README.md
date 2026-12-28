@@ -47,8 +47,8 @@ node index.js
   "token": "当前 token",
   "userInfo": {},
   "location": { "latitude": 0, "longitude": 0, "accuracy": 10, "speed": 0, "altitude": 0 },
-  "accelerometer": null,
-  "gyroscope": null,
+  "accelerometer": { "x": 0.1, "y": 0.2, "z": 9.8 },
+  "gyroscope": { "x": 0, "y": 0, "z": 0.01 },
   "camera": { "ready": false, "bytes": 0 },
   "run": {
     "active": false,
@@ -127,7 +127,7 @@ curl -X POST localhost:18081/logout
 
 1. `lib/phone.js` 创建并持有一个 `wx` 运行时、原始跑步页实例和手机状态。
 2. `POST /token` 用 token 调 `GetStudentInfoByToken` 拿 `snCode`、学校信息，写入模拟存储。
-3. `POST /location` 更新 GPS 状态，并在跑步页注册了定位回调时直接派发；跑步期间 shell 还会每秒把当前 GPS 状态补推给页面（如果期间没有新的定位推送），避免页面定位超时。
+3. `POST /location` 更新 GPS 状态，并在跑步页注册了定位回调时直接派发；跑步期间 shell 还会每秒把当前 GPS 状态补推给页面（如果期间没有新的定位推送），避免页面定位超时。传感器同理，`POST /accelerometer`、`POST /gyroscope` 会触发回调，跑步期间每秒补发带轻微噪声的传感器数据。
 4. `GET /route` 用同样的方式加载 `pages/run/index.js` 并等待任务和路线就绪，但不调用 `startRun`；返回任务、路线列表和当前选中的路线下标。
 5. `POST /run` 解析 `../app/app-service.js` 里的 `define(...)` 模块，加载原始 `pages/run/index.js`，调 `onLoad`/`onShow` 初始化任务和路线，再调 `startRun`。
 6. 后续由外部 API 逐点注入 GPS；`POST /run/stop` 调原页面的 `stopRun`，由原逻辑提交 `sunRunExercises` 和 `sunRunExercisesDetail`。

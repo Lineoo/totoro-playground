@@ -7,6 +7,8 @@ const { Loader } = require('./loader');
 const APP_SERVICE = path.join(__dirname, '../../app/app-service.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GPS_PUSH_INTERVAL = 1000;
+const SENSOR_PUSH_INTERVAL = 1000;
+const jitter = (scale) => (Math.random() * 2 - 1) * scale;
 
 function error(message, status) {
   return Object.assign(new Error(message), { status: status || 400 });
@@ -162,8 +164,13 @@ class Phone {
     this.page = null;
     this.running = false;
     this.lastGpsEmitAt = 0;
-    this.accelerometer = null;
-    this.gyroscope = null;
+    this.lastSensorEmitAt = 0;
+    this.accelerometer = { x: 0.1, y: 0.2, z: 9.8 };
+    this.gyroscope = { x: 0, y: 0, z: 0.01 };
+    this.sensorBase = {
+      accelerometer: clone(this.accelerometer),
+      gyroscope: clone(this.gyroscope),
+    };
     this.runtime = createWx({
       storage: { hasReadLocationGuide: true, vibrate: true },
       baseUrl: this.baseUrl,
@@ -198,6 +205,31 @@ class Phone {
       this.runtime.emitLocation(this.runtime.state.location);
     }, GPS_PUSH_INTERVAL);
     this.gpsTimer.unref?.();
+
+    this.sensorTimer = setInterval(() => {
+      this.syncRunning();
+      if (!this.running) return;
+      const now = Date.now();
+      if (now - this.lastSensorEmitAt < SENSOR_PUSH_INTERVAL) return;
+      this.lastSensorEmitAt = now;
+      const accBase = this.sensorBase.accelerometer;
+      const gyroBase = this.sensorBase.gyroscope;
+      const acc = {
+        x: accBase.x + jitter(0.08),
+        y: accBase.y + jitter(0.08),
+        z: accBase.z + jitter(0.12),
+      };
+      const gyro = {
+        x: gyroBase.x + jitter(0.02),
+        y: gyroBase.y + jitter(0.02),
+        z: gyroBase.z + jitter(0.02),
+      };
+      this.accelerometer = acc;
+      this.gyroscope = gyro;
+      this.runtime.emitAccelerometer(clone(acc));
+      this.runtime.emitGyroscope(clone(gyro));
+    }, SENSOR_PUSH_INTERVAL);
+    this.sensorTimer.unref?.();
   }
 
   get events() { return this.runtime.events; }
@@ -270,9 +302,13 @@ class Phone {
     if (o.timestamp !== undefined) data.timestamp = Number(o.timestamp);
     if (kind === 'accelerometer') {
       this.accelerometer = data;
+      this.sensorBase.accelerometer = clone(data);
+      this.lastSensorEmitAt = Date.now();
       this.runtime.emitAccelerometer(clone(data));
     } else {
       this.gyroscope = data;
+      this.sensorBase.gyroscope = clone(data);
+      this.lastSensorEmitAt = Date.now();
       this.runtime.emitGyroscope(clone(data));
     }
     return this.snapshot();

@@ -17,8 +17,8 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `token` | string | 当前 token |
 | `userInfo` | object \| null | 学生信息 |
 | `location` | object | GPS，含 `latitude`、`longitude`、`accuracy`、`speed`、`altitude` |
-| `accelerometer` | object \| null | 最近一次加速度 `{ x, y, z }` |
-| `gyroscope` | object \| null | 最近一次陀螺仪 `{ x, y, z }` |
+| `accelerometer` | object | 最近一次加速度 `{ x, y, z }`，默认 `{ x: 0.1, y: 0.2, z: 9.8 }` |
+| `gyroscope` | object | 最近一次陀螺仪 `{ x, y, z }`，默认 `{ x: 0, y: 0, z: 0.01 }` |
 | `camera` | object | `{ ready, bytes }`，`bytes` 是照片 base64 长度 |
 | `run` | object \| null | 跑步页状态，还没加载跑步页时为 `null` |
 | `submission` | object | `{ main, detail }`，每项为 `null` 或 `{ http, ok, code, status, msg }` |
@@ -150,7 +150,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/accelerometer` `/gyroscope`
 
-设置传感器数据，并触发对应回调。
+设置传感器数据，并触发对应回调。跑步期间 shell 也会每秒给页面补发一次带轻微噪声的加速度计/陀螺仪数据（如果这一秒没有外部传感器推送）。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

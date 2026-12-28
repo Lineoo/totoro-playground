@@ -35,10 +35,13 @@ let routeQueued = false;
 let routeData = null;
 const JOY_SPEED = 3;
 const joy = { x: 0, y: 0, active: false, timer: null, pos: null, lastAt: 0 };
+let idleNoiseBusy = false;
 let mpRunActive = false;
 let mpBaseline = Infinity;
 let mpPrompts = [];
 const mpKeys = new Set();
+const sensorHistory = { accelerometer: [], gyroscope: [] };
+let lastSensorSampleAt = 0;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mono = (v) => `<code>${esc(v)}</code>`;
@@ -104,6 +107,92 @@ function downloadJson(filename, data) {
 
 function exportStamp() {
   return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
+function drawSensorChart(canvas, samples) {
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return;
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.round(rect.width * dpr);
+  const height = Math.round(rect.height * dpr);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  if (!samples.length) return;
+
+  let min = Infinity;
+  let max = -Infinity;
+  for (const sample of samples) {
+    for (const key of ['x', 'y', 'z']) {
+      const value = sample[key];
+      if (Number.isFinite(value)) {
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+      }
+    }
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return;
+  if (max - min < 0.5) {
+    const mid = (max + min) / 2;
+    min = mid - 0.5;
+    max = mid + 0.5;
+  }
+
+  const pad = 6;
+  const plotW = rect.width - pad * 2;
+  const plotH = rect.height - pad * 2;
+  const xAt = (index) => samples.length === 1 ? pad + plotW / 2 : pad + (index / (samples.length - 1)) * plotW;
+  const yAt = (value) => pad + (1 - (value - min) / (max - min)) * plotH;
+  const colors = ['#d9722c', '#1f8a52', '#28669c'];
+
+  ['x', 'y', 'z'].forEach((key, index) => {
+    const points = [];
+    samples.forEach((sample, i) => {
+      const value = sample[key];
+      if (Number.isFinite(value)) points.push([xAt(i), yAt(value)]);
+    });
+    if (!points.length) return;
+    ctx.strokeStyle = colors[index];
+    ctx.fillStyle = colors[index];
+    ctx.lineWidth = 1.2;
+    if (points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(points[0][0], points[0][1], 2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+    ctx.stroke();
+  });
+}
+
+function drawSensorCharts() {
+  drawSensorChart($('gyroChart'), sensorHistory.gyroscope);
+  drawSensorChart($('accChart'), sensorHistory.accelerometer);
+}
+
+function sampleSensors(state) {
+  const now = Date.now();
+  if (now - lastSensorSampleAt < 900) return;
+  const acc = state.accelerometer;
+  const gyro = state.gyroscope;
+  if (!acc && !gyro) return;
+  lastSensorSampleAt = now;
+  const push = (kind, value) => {
+    const list = sensorHistory[kind];
+    list.push({ at: now, x: Number(value.x), y: Number(value.y), z: Number(value.z) });
+    if (list.length > 120) list.splice(0, list.length - 120);
+  };
+  if (acc) push('accelerometer', acc);
+  if (gyro) push('gyroscope', gyro);
+  drawSensorCharts();
 }
 
 function stateHtml(s) {
@@ -201,6 +290,7 @@ function renderState(state) {
     $('metricFit').textContent = run.fitDegree ?? '--';
     setMapLocation(state.location || {});
   }
+  sampleSensors(state);
   updateControls();
 }
 
@@ -263,7 +353,11 @@ function beginMpRun() {
   mpBaseline = Date.now();
   mpPrompts = [];
   mpKeys.clear();
+  sensorHistory.accelerometer.length = 0;
+  sensorHistory.gyroscope.length = 0;
+  lastSensorSampleAt = 0;
   renderMpMessages();
+  drawSensorCharts();
 }
 
 function renderMpMessages() {
@@ -852,6 +946,8 @@ async function joyTick() {
   const now = Date.now();
   const dt = Math.max(0.1, Math.min(2, (now - joy.lastAt) / 1000));
   joy.lastAt = now;
+  const noise = (scale) => (Math.random() * 2 - 1) * scale;
+  const calls = [];
   if (v.r > 0.05) {
     if (!joy.pos && mapLoc) joy.pos = { lat: mapLoc.lat, lng: mapLoc.lng };
     if (joy.pos) {
@@ -859,19 +955,38 @@ async function joyTick() {
       const lat = joy.pos.lat + (-v.y * dist) / 111320;
       const lng = joy.pos.lng + (v.x * dist) / ((111320 * Math.cos(lat * Math.PI / 180)) || 1);
       joy.pos = { lat, lng };
-      try {
-        const result = await api('/api/shell/location', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ latitude: lat, longitude: lng }),
-        });
-        renderState(result);
-      } catch (e) {
-        notice('摇杆移动失败: ' + e.message, 'err');
-        stopJoystick();
-        return;
-      }
+      calls.push(api('/api/shell/location', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ latitude: lat, longitude: lng }),
+      }));
     }
+  }
+  calls.push(api('/api/shell/accelerometer', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      x: v.x * 1.2 + noise(0.15),
+      y: -v.y * 1.2 + noise(0.15),
+      z: 9.8 + noise(0.25),
+    }),
+  }));
+  calls.push(api('/api/shell/gyroscope', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      x: noise(0.06),
+      y: noise(0.06),
+      z: v.x * 0.4 + noise(0.06),
+    }),
+  }));
+  try {
+    const results = await Promise.all(calls);
+    renderState(results[results.length - 1]);
+  } catch (e) {
+    notice('摇杆移动失败: ' + e.message, 'err');
+    stopJoystick();
+    return;
   }
   if (joy.active) joy.timer = setTimeout(joyTick, 1000);
 }
@@ -889,6 +1004,46 @@ function startJoystick(event) {
   try { el.setPointerCapture(event.pointerId); } catch (e) {}
   setJoystickFromEvent(event);
   joy.timer = setTimeout(joyTick, 1000);
+}
+
+async function idleNoiseTick() {
+  if (idleNoiseBusy || joy.active) return;
+  if (!(runActive || runPaused) || !shellConnected || !mapLoc) return;
+  idleNoiseBusy = true;
+  try {
+    const jitter = (scale) => (Math.random() * 2 - 1) * scale;
+    const latitude = mapLoc.lat + jitter(0.03) / 111320;
+    const longitude = mapLoc.lng + jitter(0.03) / ((111320 * Math.cos(mapLoc.lat * Math.PI / 180)) || 1);
+    const results = await Promise.all([
+      api('/api/shell/location', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ latitude, longitude }),
+      }),
+      api('/api/shell/accelerometer', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          x: 0.1 + jitter(0.03),
+          y: 0.2 + jitter(0.03),
+          z: 9.8 + jitter(0.06),
+        }),
+      }),
+      api('/api/shell/gyroscope', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          x: jitter(0.015),
+          y: jitter(0.015),
+          z: 0.01 + jitter(0.015),
+        }),
+      }),
+    ]);
+    renderState(results[results.length - 1]);
+  } catch (e) {
+  } finally {
+    idleNoiseBusy = false;
+  }
 }
 
 function showTab(name) {
@@ -919,6 +1074,7 @@ function showStep(index) {
     requestAnimationFrame(() => {
       ensureMap();
       if (step === 2) refreshRoute(true);
+      if (step === 3) drawSensorCharts();
     });
   }
   renderMpMessages();
@@ -1224,6 +1380,9 @@ $('outboundRequests').addEventListener('click', (event) => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) load();
 });
+
+window.addEventListener('resize', () => requestAnimationFrame(drawSensorCharts));
+setInterval(idleNoiseTick, 1000);
 
 async function init() {
   try {
