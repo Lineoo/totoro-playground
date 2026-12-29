@@ -1,23 +1,6 @@
 const DEFAULT_BASE = 'https://wxxcx.xtotoro.com';
 const PERIODIC = ['/getRunPointList', '/getRunPointListAbnormal', '/getCameraPolling'];
 const CAMERA_PATH = 'wxfile://tmp/camera.jpg';
-const DEFAULT_DEVICE = {
-  brand: 'Xiaomi',
-  model: 'Xiaomi 14',
-  system: 'Android 14',
-  platform: 'android',
-  buildId: 'UKQ1.230804.001',
-  chromeVersion: '116.0.0.0',
-  xweb: '1160065',
-  mmwebSdk: '20231202',
-  mmwebId: String(1000 + Math.floor(Math.random() * 9000)),
-  wechatVersion: '8.0.50',
-  wechatBuild: '2701',
-  wechatHex: '0x2800323B',
-  arch: 'arm64',
-  abi: 'arm64',
-  language: 'zh_CN',
-};
 
 function clone(value) {
   if (value === undefined) return undefined;
@@ -72,7 +55,8 @@ function createWx(options) {
   const logger = opt.logger || console;
   const verbose = !!opt.verbose;
   const baseUrl = (opt.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
-  const device = Object.assign({}, DEFAULT_DEVICE, opt.device || {});
+  const device = opt.device || {};
+  const userAgent = typeof opt.userAgent === 'function' ? opt.userAgent : () => '';
   const requests = [];
   const events = [];
   const locationHandlers = [];
@@ -99,21 +83,6 @@ function createWx(options) {
     events.push({ at: Date.now(), type, label, detail: detail === undefined ? '' : String(detail) });
     if (events.length > 500) events.splice(0, events.length - 500);
   }
-  function userAgent() {
-    return 'Mozilla/5.0 (Linux; ' + device.system + '; ' + device.model + ' Build/' + device.buildId + '; wv) ' +
-      'AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/' + device.chromeVersion +
-      ' Mobile Safari/537.36 XWEB/' + device.xweb + ' MMWEBSDK/' + device.mmwebSdk + ' MMWEBID/' + device.mmwebId +
-      ' MicroMessenger/' + device.wechatVersion + '.' + device.wechatBuild + '(' + device.wechatHex + ')' +
-      ' WeChat/' + device.arch + ' Weixin NetType/WIFI Language/' + device.language + ' ABI/' + device.abi;
-  }
-  function setDevice(input) {
-    const o = input || {};
-    for (const key of Object.keys(DEFAULT_DEVICE)) {
-      if (Object.prototype.hasOwnProperty.call(o, key)) device[key] = String(o[key]);
-    }
-    return clone(device);
-  }
-
   function callbackResult(opts, result) {
     return new Promise((resolve) => {
       setImmediate(() => {
@@ -585,7 +554,7 @@ function createWx(options) {
 
   function pending() { return state.pending; }
 
-  return { wx, storage, state, device, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers, userAgent, setDevice };
+  return { wx, storage, state, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers };
 }
 
 module.exports = { createWx, DEFAULT_BASE, clone, CAMERA_PATH };

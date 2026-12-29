@@ -1,11 +1,26 @@
 const fs = require('fs');
 const { createWx, DEFAULT_BASE, clone } = require('./wx');
-const { MiniApp, resolveRoute } = require('./miniapp');
+const { MiniApp, resolveRoute } = require('./runtime');
+const scenario = require('./scenario');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const GPS_PUSH_INTERVAL = 1000;
-const SENSOR_PUSH_INTERVAL = 1000;
-const jitter = (scale) => (Math.random() * 2 - 1) * scale;
+const DEFAULT_DEVICE = {
+  brand: 'Xiaomi',
+  model: 'Xiaomi 14',
+  system: 'Android 14',
+  platform: 'android',
+  buildId: 'UKQ1.230804.001',
+  chromeVersion: '116.0.0.0',
+  xweb: '1160065',
+  mmwebSdk: '20231202',
+  mmwebId: String(1000 + Math.floor(Math.random() * 9000)),
+  wechatVersion: '8.0.50',
+  wechatBuild: '2701',
+  wechatHex: '0x2800323B',
+  arch: 'arm64',
+  abi: 'arm64',
+  language: 'zh_CN',
+};
 
 function error(message, status) {
   return Object.assign(new Error(message), { status: status || 400 });
@@ -90,13 +105,6 @@ function makeLogger(verbose) {
   };
 }
 
-function modalDecider(o) {
-  const confirmText = String(o.confirmText || '');
-  if (confirmText.includes('重试提交')) return { confirm: false, cancel: true };
-  if (confirmText.includes('去打卡') || confirmText.includes('去核验') || confirmText.includes('去制证')) return { confirm: false, cancel: true };
-  return { confirm: true, cancel: false };
-}
-
 async function waitFor(fn, timeoutMs, intervalMs) {
   const start = Date.now();
   while (true) {
@@ -123,41 +131,13 @@ async function waitIdle(runtime, quietMs, timeoutMs) {
   return false;
 }
 
-function applyFaceBypass(page) {
-  if (page.data.sunrunConfig) page.data.sunrunConfig.sunrunStartFace = '0';
-  if (page.data.sunrunlimiting) page.data.sunrunlimiting.faceFlag = '0';
-  page.data.needRandomFaceCheck = false;
-  page.data.enduranceWaitingEndFace = false;
-  page.pendingFaceCheck = false;
-  page._faceExpireTime = 0;
-
-  page.checkFaceMiddleStatusAndTrigger = function () {};
-  page.triggerRandomFaceCheck = function () {};
-  page.startBackgroundFaceReminder = function () {};
-  page.setNextRandomDistance = function () {};
-  page.showRandomFaceCameraOnly = function () {};
-  page.checkStartFace = function () {};
-  page.checkEndFace = function () {};
-  page.triggerEnduranceAutoFinish = function (km, timeStr) {
-    this._enduranceAutoTriggered = true;
-    this._enduranceLockedTimeStr = timeStr || this.data.time_data;
-    this.stopRun({ enduranceAuto: true, lockedTimeStr: this._enduranceLockedTimeStr });
-  };
-}
-
-function applyOffsiteBypass(page) {
-  page.isOffsiteGuardApplicableForRoute = function () { return false; };
-  page.isOffsiteGuardEnabled = function () { return false; };
-  page.shouldMonitorOffsite = function () { return false; };
-}
-
 class Phone {
   constructor(opts) {
     const o = opts || {};
     this.logger = makeLogger(!!o.verbose);
     this.verbose = !!o.verbose;
-    this.basePinned = !!normalizeBase(o.baseUrl);
-    this.baseUrl = normalizeBase(o.baseUrl) || DEFAULT_BASE;
+    this.baseUrl = DEFAULT_BASE;
+    this.device = Object.assign({}, DEFAULT_DEVICE);
     this.page = null;
     this.running = false;
     this.lastGpsEmitAt = 0;
@@ -171,12 +151,14 @@ class Phone {
     const platform = {};
     this.platform = platform;
     this.runtime = createWx({
-      storage: { hasReadLocationGuide: true, vibrate: true },
+      storage: scenario.initialStorage(),
       baseUrl: this.baseUrl,
       initialLocation: { latitude: 0, longitude: 0, accuracy: 10, speed: 0 },
       logger: this.logger,
       verbose: this.verbose,
-      modalDecider,
+      modalDecider: scenario.modalDecider,
+      device: this.device,
+      userAgent: () => this.userAgent(),
       platform,
     });
 
@@ -200,7 +182,7 @@ class Phone {
     };
     platform.showModal = (opts) => {
       if (this.miniapp.interactive) return this.miniapp.openModal(opts);
-      const decision = modalDecider(opts || {});
+      const decision = scenario.modalDecider(opts || {});
       return new Promise((resolve) => {
         setImmediate(() => {
           try { if (typeof opts.success === 'function') opts.success(decision); } catch (e) {}
@@ -224,44 +206,20 @@ class Phone {
     platform.createMapContext = (id) => this.miniapp.createMapContext(id);
     platform.createSelectorQuery = () => this.miniapp.createSelectorQuery(this.miniapp.current);
 
-    this.gpsTimer = setInterval(() => {
-      this.syncRunning();
-      if (!this.running || this.runtime.locationHandlers.length === 0) return;
-      const now = Date.now();
-      if (now - this.lastGpsEmitAt < GPS_PUSH_INTERVAL) return;
-      this.lastGpsEmitAt = now;
-      this.runtime.emitLocation(this.runtime.state.location);
-    }, GPS_PUSH_INTERVAL);
-    this.gpsTimer.unref?.();
-
-    this.sensorTimer = setInterval(() => {
-      this.syncRunning();
-      if (!this.running) return;
-      const now = Date.now();
-      if (now - this.lastSensorEmitAt < SENSOR_PUSH_INTERVAL) return;
-      this.lastSensorEmitAt = now;
-      const accBase = this.sensorBase.accelerometer;
-      const gyroBase = this.sensorBase.gyroscope;
-      const acc = {
-        x: accBase.x + jitter(0.08),
-        y: accBase.y + jitter(0.08),
-        z: accBase.z + jitter(0.12),
-      };
-      const gyro = {
-        x: gyroBase.x + jitter(0.02),
-        y: gyroBase.y + jitter(0.02),
-        z: gyroBase.z + jitter(0.02),
-      };
-      this.accelerometer = acc;
-      this.gyroscope = gyro;
-      this.runtime.emitAccelerometer(clone(acc));
-      this.runtime.emitGyroscope(clone(gyro));
-    }, SENSOR_PUSH_INTERVAL);
-    this.sensorTimer.unref?.();
+    scenario.startAutoPush(this);
   }
 
   get events() { return this.runtime.events; }
   get requests() { return this.runtime.requests; }
+
+  userAgent() {
+    const d = this.device;
+    return 'Mozilla/5.0 (Linux; ' + d.system + '; ' + d.model + ' Build/' + d.buildId + '; wv) ' +
+      'AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/' + d.chromeVersion +
+      ' Mobile Safari/537.36 XWEB/' + d.xweb + ' MMWEBSDK/' + d.mmwebSdk + ' MMWEBID/' + d.mmwebId +
+      ' MicroMessenger/' + d.wechatVersion + '.' + d.wechatBuild + '(' + d.wechatHex + ')' +
+      ' WeChat/' + d.arch + ' Weixin NetType/WIFI Language/' + d.language + ' ABI/' + d.abi;
+  }
 
   setDevice(input) {
     const o = input || {};
@@ -273,7 +231,7 @@ class Phone {
       updates[key] = value;
     }
     if (Object.keys(updates).length === 0) throw error('至少提供 brand、model、system、buildId、xweb、mmwebSdk、mmwebId 之一');
-    this.runtime.setDevice(updates);
+    Object.assign(this.device, updates);
     return this.snapshot();
   }
 
@@ -282,7 +240,6 @@ class Phone {
     const token = String(o.token || '').trim().replace(/^Bearer\s+/i, '');
     if (!token) throw error('token 不能为空');
     const requestBase = normalizeBase(o.baseUrl);
-    if (requestBase) this.basePinned = true;
     let baseUrl = requestBase || this.baseUrl;
     if (!requestBase && o.schoolCode) baseUrl = await discoverBase(o.schoolCode);
     let userInfo = o.userInfo;
@@ -292,10 +249,6 @@ class Phone {
     if (!userInfo) userInfo = await fetchUserInfo(baseUrl, token);
     if (!userInfo || typeof userInfo !== 'object') throw error('userInfo 必须是对象');
     if (!userInfo.snCode) throw error('学生信息里没有 snCode');
-    if (!requestBase && !this.basePinned) {
-      const candidate = normalizeBase(userInfo.schoolBaseUrl || userInfo.domainUrl || userInfo.baseUrl);
-      if (candidate) baseUrl = candidate;
-    }
     this.baseUrl = baseUrl;
     this.runtime.baseUrl = baseUrl;
     const storage = this.runtime.storage;
@@ -304,8 +257,8 @@ class Phone {
     storage.set('schoolBaseUrl', baseUrl);
     storage.set('schoolCodeBase', userInfo.schoolCode || '');
     storage.set('schoolNameBase', userInfo.schoolName || '');
-    this.miniapp.syncBaseUrl();
-    this.miniapp.launchHome();
+    scenario.syncApp(this.miniapp.app, this);
+    scenario.launchHome(this.miniapp);
     return this.snapshot();
   }
 
@@ -332,10 +285,7 @@ class Phone {
       speed: Number.isFinite(Number(o.speed)) ? Number(o.speed) : 0,
       altitude: Number.isFinite(Number(o.altitude)) ? Number(o.altitude) : 0,
     };
-    const handled = this.runtime.emitLocation(location);
-    if (!handled && this.page && typeof this.page.handleLocationChange === 'function') {
-      this.page.handleLocationChange(location);
-    }
+    scenario.emitLocation(this, location);
     this.lastGpsEmitAt = Date.now();
     return this.snapshot();
   }
@@ -400,8 +350,8 @@ class Phone {
         if (typeof page.getSunRunLine === 'function') page.getSunRunLine(routes[index].pointList);
       }
 
-      if (!o.faceChecks) applyFaceBypass(page);
-      if (o.offsiteGuard === false) applyOffsiteBypass(page);
+      if (!o.faceChecks) scenario.applyFaceBypass(page);
+      if (o.offsiteGuard === false) scenario.applyOffsiteBypass(page);
 
       this.logger.info('开始跑步...');
       this.runtime.state.lastModal = null;
@@ -425,7 +375,7 @@ class Phone {
     this.runtime.wx.offLocationChangeError();
     this.runtime.wx.offAccelerometerChange();
     this.runtime.wx.offGyroscopeChange();
-    const page = this.miniapp.openRunPage(runType);
+    const page = scenario.openRunPage(this.miniapp, runType);
     this.page = page;
     return page;
   }
@@ -565,8 +515,8 @@ class Phone {
       baseUrl: this.baseUrl,
       token: this.runtime.storage.get('token') || '',
       userInfo: this.runtime.storage.get('userInfo') || null,
-      device: clone(this.runtime.device),
-      userAgent: this.runtime.userAgent(),
+      device: clone(this.device),
+      userAgent: this.userAgent(),
       location: clone(this.runtime.state.location),
       accelerometer: clone(this.accelerometer),
       gyroscope: clone(this.gyroscope),

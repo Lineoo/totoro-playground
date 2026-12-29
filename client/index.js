@@ -187,18 +187,12 @@ function createManager(shell, backend) {
     return Object.fromEntries(list.map((s) => [s.name, s]));
   }
 
-  async function start(key, options) {
+  async function start(key) {
     const e = entry(key);
     if (e.alive) throw Object.assign(new Error(key + ' 已在运行'), { status: 409 });
     if (!e.target) throw Object.assign(new Error('只能管理本机 http 地址: ' + e.url), { status: 400 });
     if (await reachable(e)) throw Object.assign(new Error(key + ' 已在运行（不是 client 启动的）'), { status: 409 });
-    const args = [];
-    if (key === 'shell' && options && options.baseUrl) {
-      const baseUrl = String(options.baseUrl).trim().replace(/\/+$/, '');
-      if (!/^https?:\/\//i.test(baseUrl)) throw Object.assign(new Error('baseUrl 必须是 http/https 地址'), { status: 400 });
-      args.push('--base-url', baseUrl);
-    }
-    spawnChild(e, args);
+    spawnChild(e);
     if (!await waitReady(e)) {
       const message = e.error || '启动超时';
       await stop(key);
@@ -306,16 +300,7 @@ function createServer(shell, backend) {
 
       const serviceRoute = pathname.match(/^\/api\/services\/([^/]+)\/(start|stop)$/);
       if (serviceRoute && req.method === 'POST') {
-        let body = {};
-        if (serviceRoute[2] === 'start') {
-          const raw = await readBody(req, 1024 * 1024);
-          if (raw.length) {
-            try { body = JSON.parse(raw.toString('utf8')); } catch (e) {
-              return send(res, 400, { error: '请求体不是合法 JSON' });
-            }
-          }
-        }
-        const service = serviceRoute[2] === 'start' ? await manager.start(serviceRoute[1], body) : await manager.stop(serviceRoute[1]);
+        const service = serviceRoute[2] === 'start' ? await manager.start(serviceRoute[1]) : await manager.stop(serviceRoute[1]);
         return send(res, 200, { service, services: await manager.allStatus() });
       }
 

@@ -740,6 +740,12 @@ function updateControls() {
   $('logoutBtn').disabled = !shellConnected || inRun || runStopping;
   for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'randomTokenBtn']) $(id).disabled = loggedIn;
   $('grabTokenBtn').disabled = loggedIn || grabBusy || !shellConnected;
+  const simBtn = $('simLoginBtn');
+  if (simBtn) {
+    const startable = (s) => !!s && (s.running || s.local);
+    simBtn.hidden = loggedIn;
+    simBtn.disabled = loggedIn || !config.backend || !startable(shellSvc) || !startable(backendSvc);
+  }
   const joyEl = $('joystick');
   if (joyEl) joyEl.classList.toggle('disabled', !inRun);
   if (!inRun && joy.active) stopJoystick();
@@ -749,12 +755,10 @@ function updateControls() {
 
 function updateStartStep() {
   const btn = $('stepShellBtn');
-  const sim = $('simStartBtn');
   const s = shellSvc;
   if (!s) {
     btn.textContent = '启动';
     btn.disabled = true;
-    if (sim) sim.disabled = true;
     $('stepShellState').innerHTML = '<span class="muted">读取中...</span>';
     return;
   }
@@ -764,12 +768,6 @@ function updateStartStep() {
   if (running) delete btn.dataset.gotoStep;
   else btn.dataset.gotoStep = '1';
   btn.disabled = running ? !s.owned : !s.local;
-  if (sim) {
-    const canShell = running ? s.owned : s.local;
-    const canBackend = !!backendSvc && (backendSvc.running || backendSvc.local);
-    sim.disabled = !(canShell && canBackend && config.backend);
-    sim.title = canShell ? '' : 'shell 由外部启动，无法覆盖 baseUrl';
-  }
   const state = running
     ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
     : badge('未运行', 'muted');
@@ -1244,10 +1242,14 @@ $('autoRefresh').addEventListener('change', () => {
 
 $('refreshBtn').addEventListener('click', () => load(true));
 
-$('randomTokenBtn').addEventListener('click', () => {
+function fillRandomToken() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   $('token').value = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+$('randomTokenBtn').addEventListener('click', () => {
+  fillRandomToken();
   notice('已生成随机 token', 'ok');
 });
 
@@ -1301,28 +1303,27 @@ async function grabToken() {
 
 $('grabTokenBtn').addEventListener('click', grabToken);
 
-$('simStartBtn').addEventListener('click', async () => {
-  const btn = $('simStartBtn');
+$('simLoginBtn').addEventListener('click', async () => {
+  const btn = $('simLoginBtn');
   btn.disabled = true;
   try {
     if (!config.backend) throw new Error('还没有配置仿真后端地址');
-    if (shellSvc && shellSvc.running && !shellSvc.owned) throw new Error('shell 由外部启动，无法覆盖 baseUrl');
+    if (!shellSvc || (!shellSvc.running && !shellSvc.local)) throw new Error('无法启动 shell');
     if (!backendSvc || (!backendSvc.running && !backendSvc.local)) throw new Error('无法启动仿真后端');
     if (!backendSvc.running) await api('/api/services/backend/start', { method: 'POST' });
-    if (shellSvc && shellSvc.running) await api('/api/services/shell/stop', { method: 'POST' });
-    await api('/api/services/shell/start', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ baseUrl: config.backend }),
-    });
-    notice('已仿真启动 shell 和 backend，shell baseUrl 已覆盖为仿真后端', 'ok');
+    if (!shellSvc.running) await api('/api/services/shell/start', { method: 'POST' });
     await load(true);
+    $('baseUrl').value = config.backend;
+    fillRandomToken();
+    const details = document.querySelector('#page-home details.more');
+    if (details) details.open = true;
+    notice('已填入仿真后端地址和随机 token，请点击“登录”', 'ok');
     showStep(1);
   } catch (e) {
     notice(e.message, 'err');
     await refreshServices();
   } finally {
-    updateStartStep();
+    updateControls();
   }
 });
 

@@ -1,5 +1,40 @@
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+
+const templateCache = new Map();
+const moduleGlobals = {
+  window: {},
+  document: {},
+  location: {},
+  navigator: {},
+  localStorage: {},
+  history: {},
+  Caches: {},
+  screen: {},
+  alert() {},
+  confirm() {},
+  prompt() {},
+  XMLHttpRequest: function () {},
+  WebSocket: function () {},
+};
+
+function loadTemplates(file) {
+  if (templateCache.has(file)) return templateCache.get(file);
+  if (typeof global.window === 'undefined') global.window = global;
+  global.__vd_version_info__ = { noCss: true };
+  global.__webview_engine_version__ = 0.02;
+  global.__rpxRecalculatingFuncs__ = global.__rpxRecalculatingFuncs__ || [];
+  vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
+  const code = global.__wxAppCode__ || {};
+  const bundle = {
+    code,
+    wxml(route) { return code[route + '.wxml']; },
+    json(route) { return code[route + '.json']; },
+  };
+  templateCache.set(file, bundle);
+  return bundle;
+}
 
 function extractModules(file) {
   const code = fs.readFileSync(file, 'utf8');
@@ -58,7 +93,7 @@ class Loader {
     this.cache.set(resolved, mod);
     const self = this;
     const req = function (name) { return self.require(name, resolved); };
-    const globals = require('./globals');
+    const globals = moduleGlobals;
     if (!global.__wxModuleStack) global.__wxModuleStack = [];
     global.__wxModuleStack.push(resolved);
     try {
@@ -78,4 +113,4 @@ class Loader {
   }
 }
 
-module.exports = { extractModules, Loader };
+module.exports = { extractModules, Loader, loadTemplates };

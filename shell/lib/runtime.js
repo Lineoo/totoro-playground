@@ -1,14 +1,11 @@
 const fs = require('fs');
 const path = require('path');
-const { Loader } = require('./loader');
-const { loadTemplates } = require('./templates');
+const { Loader, loadTemplates } = require('./loader');
+const scenario = require('./scenario');
 
 const APP_SERVICE = path.join(__dirname, '../../app/app-service.js');
 const APP_TEMPLATES = path.join(__dirname, '../../app/app-wxss.js');
 const APP_CONFIG = path.join(__dirname, '../../app/app-config.json');
-const HOME_ROUTE = 'pages/index/index';
-const RUN_ROUTE = 'pages/run/index';
-const LOGIN_ROUTE = 'pages/login/index';
 const TAB_BAR_HEIGHT = 50;
 
 function clone(value) {
@@ -216,7 +213,7 @@ class MiniApp {
     this.componentDefs = new Map();
     this.componentMerged = new Map();
     this.appDef = null;
-    this.app = { globalData: { host: phone.baseUrl } };
+    this.app = { globalData: {} };
     this.pageId = 0;
     this.componentId = 0;
     this.tabPages = new Map();
@@ -281,24 +278,10 @@ class MiniApp {
       inst.globalData = inst.globalData || {};
       this.app = inst;
     }
-    this.syncBaseUrl();
-    const gd = this.app.globalData;
-    if (gd) {
-      if (gd.StatusBar === undefined) gd.StatusBar = 24;
-      if (gd.CustomBar === undefined) gd.CustomBar = 68;
-      if (gd.Custom === undefined) gd.Custom = {};
-    }
+    scenario.syncApp(this.app, this.phone);
+    scenario.applyAppDefaults(this.app);
     if (this.app && typeof this.app.onLaunch === 'function') {
-      try { this.app.onLaunch({ path: HOME_ROUTE, query: {}, scene: 1001, shareTicket: '', referrerInfo: {} }); } catch (e) { this.logger.error && this.logger.error('app.onLaunch 失败:', e && e.stack || e); }
-    }
-  }
-
-  syncBaseUrl() {
-    const gd = this.app && this.app.globalData;
-    if (gd) {
-      gd.host = this.phone.baseUrl;
-      const info = this.runtime.storage.get('userInfo');
-      if (info) gd.userInfo = info;
+      try { this.app.onLaunch({ path: scenario.ROUTES.home, query: {}, scene: 1001, shareTicket: '', referrerInfo: {} }); } catch (e) { this.logger.error && this.logger.error('app.onLaunch 失败:', e && e.stack || e); }
     }
   }
 
@@ -364,9 +347,7 @@ class MiniApp {
       frontColor: win.navigationBarTextStyle === 'white' ? '#ffffff' : '#000000',
       backgroundColor: win.navigationBarBackgroundColor || '#ffffff',
     };
-    if (this.app.globalData) {
-      this.app.globalData.userInfo = this.runtime.storage.get('userInfo') || null;
-    }
+    scenario.syncApp(this.app, this.phone);
     this.stack.push(page);
     this.current = page;
     this.callLifecycle(page, 'onLoad', options || {});
@@ -423,7 +404,7 @@ class MiniApp {
   }
 
   navigateTo(url) {
-    const from = this.current ? this.current.route : HOME_ROUTE;
+    const from = this.current ? this.current.route : scenario.ROUTES.home;
     const { route, query } = resolveRoute(from, url);
     if (!route) throw new Error('无效的页面地址: ' + url);
     if (this.isTabPage(route)) return this.switchTab(route, query);
@@ -433,7 +414,7 @@ class MiniApp {
   }
 
   redirectTo(url) {
-    const from = this.current ? this.current.route : HOME_ROUTE;
+    const from = this.current ? this.current.route : scenario.ROUTES.home;
     const { route, query } = resolveRoute(from, url);
     if (!route) throw new Error('无效的页面地址: ' + url);
     if (this.isTabPage(route)) return this.switchTab(route, query);
@@ -447,7 +428,7 @@ class MiniApp {
   }
 
   reLaunch(url) {
-    const { route, query } = resolveRoute(HOME_ROUTE, url);
+    const { route, query } = resolveRoute(scenario.ROUTES.home, url);
     if (!route) throw new Error('无效的页面地址: ' + url);
     const pages = this.stack.slice();
     this.stack = [];
@@ -491,37 +472,6 @@ class MiniApp {
     this.tree = [];
     this.nodes = new Map();
     this.revision++;
-  }
-
-  openRunPage(runType) {
-    const existing = this.tabPages.get(RUN_ROUTE);
-    if (existing) {
-      this.tabPages.delete(RUN_ROUTE);
-      this.stack = this.stack.filter((p) => p !== existing);
-      this.closePage(existing);
-    }
-    const prev = this.current;
-    if (prev && prev.route !== RUN_ROUTE) this.callLifecycle(prev, 'onHide');
-    for (const page of this.stack) {
-      if (!this.isTabPage(page.route)) this.closePage(page);
-    }
-    const page = this.createPageInstance(RUN_ROUTE, { runType });
-    this.tabPages.set(RUN_ROUTE, page);
-    this.stack = [page];
-    this.current = page;
-    return page;
-  }
-
-  launchHome() {
-    if (!this.runtime.storage.get('token')) return null;
-    const existing = this.tabPages.get(HOME_ROUTE);
-    if (existing && this.current === existing) return existing;
-    try {
-      return this.switchTab(HOME_ROUTE);
-    } catch (e) {
-      this.logger.error && this.logger.error('打开首页失败:', e && e.stack || e);
-      return null;
-    }
   }
 
   setInstanceData(instance, obj, cb, kind) {

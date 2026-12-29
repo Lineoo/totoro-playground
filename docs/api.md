@@ -95,16 +95,15 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `token` | string | 是 | 可带 `Bearer ` 前缀 |
-| `baseUrl` | string | 否 | 固定学校后端，传入后不再自动切换；填后端仿真地址即可让 shell 请求仿真 |
+| `baseUrl` | string | 否 | 指定学校后端；填后端仿真地址即可让 shell 请求仿真 |
 | `schoolCode` | string | 否 | 未给 `baseUrl` 时用它查学校列表，可覆盖 shell 当前后端 |
 | `userInfo` | object | 否 | 直接提供学生信息，跳过 `GetStudentInfoByToken` 请求 |
 
 `baseUrl` 解析顺序：
 
-1. 请求体里的 `baseUrl`：直接使用并覆盖 shell 启动时传入的 `--base-url`，同时固定后端，之后不再自动切换。
+1. 请求体里的 `baseUrl`：直接使用。
 2. 请求体没给 `baseUrl` 但给了 `schoolCode`：用学校列表查出学校后端。
-3. 都没给：使用 shell 当前后端（启动时 `--base-url` 或默认地址）。
-4. 如果这次登录没有显式给 `baseUrl`，且 shell 未被 `--base-url` 固定，则会根据返回的学生信息里的 `schoolBaseUrl`、`domainUrl`、`baseUrl` 自动切换（即使第 2 步用了 `schoolCode` 也可能被覆盖）。
+3. 都没给：使用 shell 当前后端（默认地址或上一次登录给定的地址）。
 
 token 失效或学校后端不对会在这里报错。
 
@@ -580,7 +579,7 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 { "shell": "http://127.0.0.1:18081", "backend": "http://127.0.0.1:18080" }
 ```
 
-网页用这个地址做“仿真启动”：会启动 `backend`，并在启动 `shell` 时把 `backend` 作为 `--base-url` 传入，覆盖 shell 的学校后端。
+网页用这个地址做“仿真登录”：会启动 `backend` 和 `shell`，把 `backend` 地址填入登录表单的 `baseUrl`、填入随机 token，由用户再点登录。
 
 ### POST `/api/token-scan`
 
@@ -625,7 +624,7 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 ### POST `/api/services/<service>/start`
 
-启动本机服务，`<service>` 为 `shell` 或 `backend`。启动 shell 时可在请求体传 `{ "baseUrl": "http://127.0.0.1:18080" }`，会作为 `--base-url` 传给 shell；backend 忽略该字段。等待服务可访问后返回 `{ "service": ..., "services": ... }`，其中 `service` 是刚操作的服务状态，`services` 是全部状态，字段同 `GET /api/services`。已在运行返回 `409`，地址不是可管理的本机 HTTP 地址返回 `400`，未知服务返回 `404`，启动失败或等待超时返回 `502`。启动失败时会清理刚拉起的进程。
+启动本机服务，`<service>` 为 `shell` 或 `backend`。等待服务可访问后返回 `{ "service": ..., "services": ... }`，其中 `service` 是刚操作的服务状态，`services` 是全部状态，字段同 `GET /api/services`。已在运行返回 `409`，地址不是可管理的本机 HTTP 地址返回 `400`，未知服务返回 `404`，启动失败或等待超时返回 `502`。启动失败时会清理刚拉起的进程。
 
 ### POST `/api/services/<service>/stop`
 

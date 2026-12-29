@@ -4,11 +4,10 @@ const { Phone } = require('./lib/phone');
 
 function usage() {
   console.log(`用法:
-  node index.js [--port 18081] [--host 127.0.0.1] [--base-url <url>] [--verbose]
+  node index.js [--port 18081] [--host 127.0.0.1] [--verbose]
 
   --port <port>       监听端口，默认 18081
   --host <host>       监听地址，默认 127.0.0.1
-  --base-url <url>    固定学校后端地址，之后 POST /token 不会自动切换
   --verbose           输出请求明细
   --help              显示本帮助
 
@@ -49,12 +48,10 @@ function parseArgs(argv) {
     if (a === '--help' || a === '-h') { opts.help = true; continue; }
     if (a === '--port') { opts.port = Number(need(i, a)); i++; continue; }
     if (a === '--host') { opts.host = need(i, a); i++; continue; }
-    if (a === '--base-url') { opts.baseUrl = need(i, a); i++; continue; }
     if (a === '--verbose') { opts.verbose = true; continue; }
     throw new Error('未知参数: ' + a);
   }
   if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) throw new Error('--port 必须是 1-65535');
-  if (opts.baseUrl && !/^https?:\/\//i.test(opts.baseUrl)) throw new Error('--base-url 必须是 http/https 地址');
   return opts;
 }
 
@@ -188,7 +185,7 @@ if (require.main === module) {
     if (opts.help) {
       usage();
     } else {
-      const phone = new Phone({ baseUrl: opts.baseUrl, verbose: opts.verbose });
+      const phone = new Phone({ verbose: opts.verbose });
       const server = createServer(phone);
       server.listen(opts.port, opts.host, () => {
         console.log('phone server on http://' + opts.host + ':' + opts.port);
