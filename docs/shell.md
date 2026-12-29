@@ -9,8 +9,9 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 - 结算 `pages/run/statement`
 - 设置 `pages/setting/index`
 - 我的 `pages/me/index`
+- 已解包的 8 个分包：成绩管理、历史、申诉、早操、视频学习、制证、FAQ、其他运动，共 10 个页面
 
-登录页和分包页面未纳入主流程。
+登录页和未解包的其余分包未纳入主流程。
 
 状态说明：
 
@@ -26,10 +27,10 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 | App / Page / Component / Behavior 注册 | 已实现 | 读取 `app/app-service.js` 的原始模块，运行 `App.onLaunch`、页面生命周期和组件生命周期 |
 | 路由与页面栈 | 已实现 | `navigateTo`、`redirectTo`、`switchTab`、`reLaunch`、`navigateBack`、`getCurrentPages`、页面 query；`navigateTo` 到 tab 页按 `switchTab` 处理，比微信宽松 |
 | 页面配置 | 已实现 | `app-config.json` 和页面 JSON 里的 `usingComponents`、`window`、`navigationStyle` |
-| 组件系统 | 部分 | properties、data、observers（含 Vant `watch`）、behaviors、created/attached/ready/detached、methods、slots、`triggerEvent`、`selectComponent`、`selectAllComponents`；未实现 relations、externalClasses、pageLifetimes 等 |
-| WXML 模板 | 已实现 | 在 Node 主 realm 执行 `app/app-wxss.js` 里的 `$gwx`，按 `usingComponents` 递归展开组件和 slot；只加载根包模板，分包模板不加载 |
+| 组件系统 | 部分 | properties、data、observers（含 Vant `watch`）、behaviors、created/attached/ready/detached、methods、slots、`triggerEvent`、`selectComponent`、`selectAllComponents`、relations 的 `getRelationNodes`；未实现 relations 的 linked 回调和 externalClasses、pageLifetimes 等 |
+| WXML 模板 | 已实现 | 在 Node 主 realm 执行 `app/app-wxss.js` 和各已解包分包 `page-frame.js` 里的 `$gwx`，按 `usingComponents` 递归展开组件和 slot |
 | WXSS | 部分 | client 按当前页面和实际用到的组件调用 `__wxAppCode__[*.wxss]` 注入样式；没有组件级样式隔离，样式全部全局生效 |
-| 事件 | 部分 | client 回传 tap、input、change、confirm、touch*、longpress、focus、blur、transitionend，支持冒泡和 catch；触摸事件来自 iframe 内的真实 touch 事件（桌面需用 DevTools 设备模式或触摸屏），按住 350ms 不动会合成 longpress；scroll 等尚未接 |
+| 事件 | 部分 | client 回传 tap、input、change、confirm、touch*、longpress、focus、blur、transitionend 和视频的 play/pause/ended/timeupdate 等事件，支持冒泡和 catch；触摸事件来自 iframe 内的真实 touch 事件（桌面需用 DevTools 设备模式或触摸屏），按住 350ms 不动会合成 longpress；scroll 等尚未接 |
 | 下拉刷新 | 部分 | `onPullDownRefresh`、`wx.stopPullDownRefresh` 已实现，可由 client 手势或 `POST /pull-refresh` 触发；`startPullDownRefresh` 未实现 |
 | tabbar / 导航栏 | 已实现 | 按 `app-config.json` 的 `tabBar` 绘制原生 tabbar（含 base64 图标），页面 `window` 配置控制导航栏；应用没有使用自定义 tabbar |
 | 登录态 | 已实现 | 通过 `POST /token` 注入 token 和 userInfo，页面正常读写 storage；登录页不在主流程内 |
@@ -38,7 +39,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 
 主流程实际用到的组件已经能展开运行：
 
-- Vant：`van-popup`、`van-picker`、`van-picker-column`、`van-overlay`、`van-transition`、`van-icon`、`van-loading`
+- Vant：`van-popup`、`van-picker`、`van-picker-column`、`van-overlay`、`van-transition`、`van-icon`、`van-loading`、`van-button`、`van-cell`、`van-cell-group`、`van-tabs`、`van-tab`、`van-field`、`van-uploader`、`van-dialog`、`van-calendar`、`van-empty`、`van-image`
 - 项目组件：`bubble-modal`
 - 原生组件：`view`、`text`、`image`、`button`、`input`、`textarea`、`switch`、`scroll-view`、`map`、`rich-text` 等，由 client 近似实现
 
@@ -76,14 +77,19 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 - 位置来自 shell 状态接口注入。跑步期间的 GPS 和带噪声传感器自动补推默认关闭，需要 client 或 `POST /auto-push` 显式开启并配置间隔和噪声倍数。
 - 自动跑由 shell 内的状态注入维护，可通过 `POST /autorun` 启动、配置或停止；它直接推进位置和传感器，不依赖浏览器存活。
 - `POST /signals` 可手动关闭 GPS 或传感器信号，模拟手机熄屏；关闭期间自动跑仍会推进内部状态，但不向小程序发送对应信号。
+- **部分**：`getSystemSetting` 返回模拟系统开关，`locationEnabled` 跟随 `POST /signals`
 - **未实现**：真实 GPS、`chooseLocation`、模糊定位
 
 ### 摄像头、文件与音频
 
 - **部分**：`createCameraContext().takePhoto` 返回 `POST /camera` 提供的照片，不是真实相机
-- **部分**：`getFileSystemManager().readFile` 只支持读取上面提供的照片文件
+- **部分**：`getFileSystemManager().readFile/readFileSync` 只支持读取上面提供的照片文件或内置占位图
+- **部分**：`chooseMedia`/`chooseImage` 返回照片或内置占位图；`uploadFile` 直接返回成功和 `/mock-upload.svg`，不真正上传；`getFileInfo` 返回对应文件大小
+- **部分**：`scanCode` 返回 `POST /scan` 注入的扫码结果，未注入时失败
+- **桩**：`previewImage` 只回调成功
 - **桩**：`createInnerAudioContext`、`getBackgroundAudioManager`、`setInnerAudioOption` 只维护对象状态，不播放音频、不触发真实的播放事件
-- **未实现**：`chooseImage`、`chooseMedia`、`previewImage`、`openDocument`、`uploadFile`、`downloadFile`、相册读写
+- **桩**：`createVideoContext` 只记录播放、暂停、跳转等调用，不控制真实视频
+- **未实现**：`openDocument`、`downloadFile`、相册读写、真实上传
 
 ### 地图
 
@@ -105,7 +111,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 ## 未模拟
 
 - 登录页、学号绑定、短信验证码、微信授权登录
-- 分包页面：成绩、历史、申诉、早操、视频学习、制卡、制证、FAQ、其他运动等
+- 未解包的其余分包页面：成绩云、全部成绩、学生成绩、阳光跑公告、补卡、准考证、耐力跑成绩、分享等
 - 真实地图、摄像头、音频、视频、支付、蓝牙、语音
 - 通过 `app.js` 跨进程恢复离线成绩；`RunInfo-*` 只存在本次进程内存里
 - scroll、longpress 等页面事件，以及未列出的其他原生组件行为

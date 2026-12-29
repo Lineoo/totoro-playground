@@ -113,6 +113,31 @@
     if (node.comp) out.classList.add('wx-comp');
     if (node.nid !== undefined) out.setAttribute('data-nid', String(node.nid));
     const a = node.attr || {};
+    if (node.tag === 'wx-video') {
+      const video = el('video');
+      if (a.src) video.src = assetSrc(a.src);
+      if (a.poster) video.poster = assetSrc(a.poster);
+      if (a.controls !== undefined && a.controls !== false && a.controls !== 'false') video.controls = true;
+      if (a.autoplay) video.autoplay = true;
+      if (a.loop) video.loop = true;
+      if (a.muted) video.muted = true;
+      if (a['object-fit']) video.style.objectFit = a['object-fit'];
+      if (node.nid !== undefined) video.setAttribute('data-nid', String(node.nid));
+      if (a.class) video.className = a.class;
+      if (a.style) video.setAttribute('style', a.style);
+      video.setAttribute('playsinline', '');
+      return video;
+    }
+    if (node.tag === 'wx-canvas') {
+      const canvas = el('canvas');
+      if (a.canvasId || a.id) canvas.id = a.canvasId || a.id;
+      if (a.width) canvas.width = Number(a.width) || 300;
+      if (a.height) canvas.height = Number(a.height) || 150;
+      if (a.class) canvas.className = a.class;
+      if (a.style) canvas.setAttribute('style', a.style);
+      if (node.nid !== undefined) canvas.setAttribute('data-nid', String(node.nid));
+      return canvas;
+    }
     if (node.tag === 'wx-image') {
       const img = el('img');
       img.src = assetSrc(a.src);
@@ -440,6 +465,17 @@
   pageScroll.addEventListener('transitionend', (e) => {
     sendEvent('transitionend', e.target, { propertyName: e.propertyName, elapsedTime: e.elapsedTime });
   });
+
+  for (const type of ['play', 'pause', 'ended', 'timeupdate', 'waiting', 'canplay', 'loadedmetadata', 'error']) {
+    pageScroll.addEventListener(type, (e) => {
+      const target = e.target;
+      if (!target || target.tagName !== 'VIDEO') return;
+      const detail = type === 'timeupdate' || type === 'loadedmetadata'
+        ? { currentTime: target.currentTime, duration: target.duration }
+        : {};
+      sendEvent(type, target, detail);
+    }, true);
+  }
 
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
     pageScroll.addEventListener(type, (e) => {

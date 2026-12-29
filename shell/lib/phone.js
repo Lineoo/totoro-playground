@@ -161,6 +161,7 @@ class Phone {
       modalDecider: scenario.modalDecider,
       device: this.device,
       userAgent: () => this.userAgent(),
+      signals: () => this.signals,
       platform,
     });
 
@@ -401,6 +402,18 @@ class Phone {
 
   clearCamera() {
     this.runtime.setCamera(null);
+    return this.snapshot();
+  }
+
+  setScan(input) {
+    const o = input || {};
+    if (o.result === undefined) throw error('需要 result');
+    this.runtime.setScan(o.result);
+    return this.snapshot();
+  }
+
+  clearScan() {
+    this.runtime.setScan('');
     return this.snapshot();
   }
 

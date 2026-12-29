@@ -270,7 +270,15 @@ function createServer(shell, backend) {
       }
 
       if (req.method === 'GET' && pathname === '/miniapp/template.js') {
-        if (!miniappTemplate) miniappTemplate = fs.readFileSync(path.join(APP_ROOT, 'app-wxss.js'));
+        if (!miniappTemplate) {
+          const files = [path.join(APP_ROOT, 'app-wxss.js')];
+          const pages = path.join(APP_ROOT, 'pages');
+          for (const name of fs.readdirSync(pages).sort()) {
+            const file = path.join(pages, name, 'page-frame.js');
+            if (fs.existsSync(path.join(pages, name, 'app-service.js')) && fs.existsSync(file)) files.push(file);
+          }
+          miniappTemplate = Buffer.concat(files.map((file) => fs.readFileSync(file)));
+        }
         return send(res, 200, miniappTemplate, 'text/javascript; charset=utf-8');
       }
 

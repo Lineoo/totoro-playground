@@ -20,19 +20,21 @@ const moduleGlobals = {
 };
 
 function loadTemplates(file) {
-  if (templateCache.has(file)) return templateCache.get(file);
+  const files = Array.isArray(file) ? file : [file];
+  const key = files.join('\0');
+  if (templateCache.has(key)) return templateCache.get(key);
   if (typeof global.window === 'undefined') global.window = global;
   global.__vd_version_info__ = { noCss: true };
   global.__webview_engine_version__ = 0.02;
   global.__rpxRecalculatingFuncs__ = global.__rpxRecalculatingFuncs__ || [];
-  vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
+  for (const f of files) vm.runInThisContext(fs.readFileSync(f, 'utf8'), { filename: f });
   const code = global.__wxAppCode__ || {};
   const bundle = {
     code,
     wxml(route) { return code[route + '.wxml']; },
     json(route) { return code[route + '.json']; },
   };
-  templateCache.set(file, bundle);
+  templateCache.set(key, bundle);
   return bundle;
 }
 
@@ -56,8 +58,11 @@ function extractModules(file) {
 }
 
 class Loader {
-  constructor(file) {
-    this.modules = extractModules(file);
+  constructor(files) {
+    this.modules = new Map();
+    for (const file of (Array.isArray(files) ? files : [files])) {
+      for (const [name, fn] of extractModules(file)) this.modules.set(name, fn);
+    }
     this.cache = new Map();
     this.fns = new Map();
     this.failures = [];
@@ -73,6 +78,10 @@ class Loader {
     }
     const candidates = [target, target + '.js'];
     for (const c of candidates) if (this.modules.has(c)) return c;
+    if (parent && !target.startsWith('.') && !target.startsWith('@')) {
+      const local = path.posix.join(path.posix.dirname(parent), target);
+      for (const c of [local, local + '.js']) if (this.modules.has(c)) return c;
+    }
     const base = path.posix.basename(target) + (target.endsWith('.js') ? '' : '.js');
     if (this.modules.has(base)) return base;
     return null;

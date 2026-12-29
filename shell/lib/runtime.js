@@ -3,9 +3,10 @@ const path = require('path');
 const { Loader, loadTemplates } = require('./loader');
 const scenario = require('./scenario');
 
-const APP_SERVICE = path.join(__dirname, '../../app/app-service.js');
-const APP_TEMPLATES = path.join(__dirname, '../../app/app-wxss.js');
-const APP_CONFIG = path.join(__dirname, '../../app/app-config.json');
+const APP_ROOT = path.join(__dirname, '../../app');
+const APP_SERVICE = path.join(APP_ROOT, 'app-service.js');
+const APP_TEMPLATES = path.join(APP_ROOT, 'app-wxss.js');
+const APP_CONFIG = path.join(APP_ROOT, 'app-config.json');
 const TAB_BAR_HEIGHT = 50;
 
 function clone(value) {
@@ -114,6 +115,7 @@ function eachFunction(value, fn) {
 function mergeConfigList(list) {
   const out = {
     data: {}, properties: {}, methods: {}, observers: {}, externalClasses: [], options: {},
+    relations: {},
     created: [], attached: [], ready: [], detached: [],
   };
   const mergeOne = (cfg) => {
@@ -142,6 +144,7 @@ function mergeConfigList(list) {
     }
     if (Array.isArray(cfg.externalClasses)) out.externalClasses.push(...cfg.externalClasses);
     if (cfg.options) Object.assign(out.options, cfg.options);
+    if (cfg.relations) Object.assign(out.relations, cfg.relations);
   };
   for (const cfg of list) mergeOne(cfg);
   return out;
@@ -205,9 +208,20 @@ class MiniApp {
     this.phone = phone;
     this.runtime = phone.runtime;
     this.logger = phone.logger || console;
-    this.loader = new Loader(APP_SERVICE);
-    this.templates = loadTemplates(APP_TEMPLATES);
     this.appConfig = JSON.parse(fs.readFileSync(APP_CONFIG, 'utf8'));
+    const pages = [APP_SERVICE];
+    const templates = [APP_TEMPLATES];
+    for (const sub of this.appConfig.subPackages || []) {
+      const dir = path.join(APP_ROOT, sub.root);
+      if (!fs.existsSync(path.join(dir, 'app-service.js'))) continue;
+      pages.push(path.join(dir, 'app-service.js'));
+      for (const name of fs.readdirSync(dir).sort()) {
+        if (/^chunk_\d+\.appservice\.js$/.test(name)) pages.push(path.join(dir, name));
+      }
+      templates.push(path.join(dir, 'page-frame.js'));
+    }
+    this.loader = new Loader(pages);
+    this.templates = loadTemplates(templates);
     this.tabRoutes = (this.appConfig.tabBar && this.appConfig.tabBar.list || []).map((i) => normalizeRoute(i.pagePath));
     this.pageDefs = new Map();
     this.componentDefs = new Map();
@@ -338,6 +352,7 @@ class MiniApp {
     page.selectAllComponents = (selector) => this.selectComponent(page, selector, true);
     page.selectViewport = () => this.createSelectorQuery(page);
     page.createSelectorQuery = () => this.createSelectorQuery(page);
+    page.createIntersectionObserver = () => this.createIntersectionObserver();
     page.getTabBar = () => null;
     page.getOpenerEventChannel = () => ({ emit() {}, on() {} });
     page.triggerEvent = () => {};
@@ -542,12 +557,17 @@ class MiniApp {
       fields(opts, cb) { this.__ops.push({ type: 'rect', cb }); return this; },
       exec(cb) {
         setImmediate(() => {
-          const result = this.__ops.map((op) => {
-            if (op.type === 'select' || op.type === 'selectAll' || op.type === 'viewport') return null;
-            if (op.type === 'scroll') return { scrollTop: 0, scrollLeft: 0 };
-            const list = typeof op.cb === 'function' ? null : null;
-            return { top: 0, bottom: 44, left: 0, right: 390, width: 390, height: 44, id: '', dataset: {} };
-          });
+          const rect = { top: 0, bottom: 44, left: 0, right: 390, width: 390, height: 44, id: '', dataset: {} };
+          const result = [];
+          let last = null;
+          for (const op of this.__ops) {
+            if (op.type === 'select' || op.type === 'selectAll' || op.type === 'viewport') {
+              last = op.type;
+              continue;
+            }
+            if (op.type === 'scroll') result.push({ scrollTop: 0, scrollLeft: 0, scrollWidth: 390, scrollHeight: 844 });
+            else result.push(last === 'selectAll' ? [Object.assign({}, rect)] : Object.assign({}, rect));
+          }
           if (typeof cb === 'function') cb(result);
         });
         return q;
@@ -585,6 +605,39 @@ class MiniApp {
     return all ? out : out.slice(0, 1);
   }
 
+  createIntersectionObserver() {
+    const observer = {
+      relativeToViewport() { return observer; },
+      relativeTo() { return observer; },
+      observe() {},
+      disconnect() {},
+    };
+    return observer;
+  }
+
+  relationNodes(inst, relationPath) {
+    const cfg = inst.__def;
+    const relation = cfg && cfg.relations && cfg.relations[relationPath];
+    const target = normalizeRoute(path.posix.join(path.posix.dirname(inst.__path), relationPath));
+    const type = relation && relation.type || 'ancestor';
+    const out = [];
+    if (type === 'ancestor') {
+      let cur = inst.__relationParent;
+      while (cur) {
+        if (cur.__path === target) out.push(cur);
+        cur = cur.__relationParent;
+      }
+    } else {
+      for (const candidate of this.componentInstances.values()) {
+        if (candidate.__path !== target) continue;
+        let cur = candidate.__relationParent;
+        while (cur && cur !== inst) cur = cur.__relationParent;
+        if (cur === inst) out.push(candidate);
+      }
+    }
+    return out;
+  }
+
   createComponentInstance(compPath, cfg, props, listeners, owner, hostAttrs, tagName, instKey) {
     const inst = {
       __id: ++this.componentId,
@@ -596,6 +649,7 @@ class MiniApp {
       __listeners: listeners || {},
       __propDefs: {},
       __page: this.pageOf(owner),
+      __relationParent: null,
       __components: [],
       __readyCalled: false,
       __initialObserversDone: false,
@@ -619,6 +673,9 @@ class MiniApp {
     inst.selectComponent = (selector) => this.selectComponent(inst, selector, false)[0] || null;
     inst.selectAllComponents = (selector) => this.selectComponent(inst, selector, true);
     inst.createSelectorQuery = () => this.createSelectorQuery(inst);
+    inst.groupSetData = (cb) => { if (typeof cb === 'function') cb(); };
+    inst.createIntersectionObserver = () => this.createIntersectionObserver();
+    inst.getRelationNodes = (relationPath) => this.relationNodes(inst, relationPath);
     inst.getOpenerEventChannel = () => ({ emit() {}, on() {} });
     const propNames = [];
     for (const name of Object.keys(props || {})) {
@@ -626,7 +683,7 @@ class MiniApp {
       if (def === undefined) continue;
       const value = convertProp(def, props[name]);
       inst.data[name] = value;
-      propNames.push(name);
+      if (value !== null && value !== undefined) propNames.push(name);
     }
     inst.__initialProps = propNames;
     for (const name of ['created', 'attached']) {
@@ -778,12 +835,13 @@ class MiniApp {
       groups[slotName].push({ child, idx });
     });
     const cache = {};
-    return (name) => {
+    return (name, relationParent) => {
       const group = groups[name || 'default'] || [];
       if (cache[name || 'default']) return cache[name || 'default'];
       const out = [];
+      const ctx = relationParent ? Object.assign({}, parentCtx, { relationParent }) : parentCtx;
       for (const entry of group) {
-        const built = this.buildNode(entry.child, parentOwner, parentCtx, path + '/slot:' + (name || 'default') + ':' + entry.idx);
+        const built = this.buildNode(entry.child, parentOwner, ctx, path + '/slot:' + (name || 'default') + ':' + entry.idx);
         this.appendBuilt(out, built);
       }
       cache[name || 'default'] = out;
@@ -935,6 +993,7 @@ class MiniApp {
       if (!owner.__components.includes(inst)) owner.__components.push(inst);
     }
     if (owner.__isComponent) owner.__page = owner.__page || this.pageOf(owner);
+    inst.__relationParent = ctx.relationParent || null;
     const page = this.pageOf(owner);
     if (page) {
       page.__componentKeys = page.__componentKeys || new Set();
@@ -961,8 +1020,9 @@ class MiniApp {
         if (root) {
           const childCtx = {
             using,
-            slot: slotFn,
+            slot: (name) => slotFn(name || 'default', inst),
             ownerKey: 'c:' + inst.__id,
+            relationParent: inst,
           };
           const compCtxInst = inst;
           const rootChildren = root.children || [];
@@ -973,7 +1033,7 @@ class MiniApp {
         }
       }
     } else {
-      const fallback = slotFn('default');
+      const fallback = slotFn('default', inst);
       for (const b of fallback) this.appendBuilt(childrenOut, b);
     }
     if (childrenOut.length) hostNode.children = childrenOut;
@@ -992,6 +1052,7 @@ class MiniApp {
       __listeners: listeners || {},
       __propDefs: {},
       __page: this.pageOf(owner),
+      __relationParent: null,
       __components: [],
       __readyCalled: false,
       data: {},
@@ -1002,6 +1063,9 @@ class MiniApp {
     inst.selectComponent = (selector) => this.selectComponent(inst, selector, false)[0] || null;
     inst.selectAllComponents = (selector) => this.selectComponent(inst, selector, true);
     inst.createSelectorQuery = () => this.createSelectorQuery(inst);
+    inst.groupSetData = (cb) => { if (typeof cb === 'function') cb(); };
+    inst.createIntersectionObserver = () => this.createIntersectionObserver();
+    inst.getRelationNodes = (relationPath) => this.relationNodes(inst, relationPath);
     inst.getOpenerEventChannel = () => ({ emit() {}, on() {} });
     inst.__instKey = instKey;
     this.componentInstances.set(instKey, inst);

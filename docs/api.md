@@ -372,6 +372,20 @@ token 失效或学校后端不对会在这里报错。
 
 清空照片。
 
+### POST `/scan`
+
+设置下一次 `wx.scanCode` 返回的扫码结果。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `result` | string | 是 | 二维码内容 |
+
+成功返回最新手机状态。未设置时 `wx.scanCode` 调用失败。
+
+### DELETE `/scan`
+
+清空扫码结果。
+
 ### POST `/run`
 
 开始跑步。需要先设置 token 和学生信息。
@@ -425,7 +439,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/wxxcx/platform/mornSign/getMornSignPaper`
 
-返回 `{ "status": "00", "code": 0, "message": "本学校无需签到！", "signPointList": [] }`。
+返回一个可打卡的早操任务，含 `signPointList`（`taskId`、`pointId`、`pointName`、`latitude`、`longitude`、`qrCode`）、`offsetRange`、`startTime`、`endTime`、`dayNeedSignCount`、`dayCompSignCount`、`records`。
 
 ### POST `/wxxcx/platform/note/selectSunRunNote`
 
@@ -441,7 +455,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/wxxcx/sunrun/getSunrunPaperList`
 
-返回 `{ "status": "00", "code": 0, "body": [task] }`。
+返回 `{ "status": "00", "code": 0, "body": [task], "sunrunTaskList": [task] }`。
 
 ### POST `/wxxcx/sunrun/getRunBegin`
 
@@ -537,7 +551,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/wxxcx/sunrun/getSunrunArch`
 
-返回 `{ "status": "00", "code": 0, "body": [] }`。
+返回成绩汇总 `requireNumber`、`completedTimes`、`incompleteTimes`、`totalMileage` 和一条成绩 `data`。
 
 ### POST `/wxxcx/sunrun/selectSunRunDayScantronList`
 
@@ -545,15 +559,32 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/wxxcx/sunrun/getTermList`
 
-返回 `{ "status": "00", "code": 0, "body": [] }`。
+返回 `{ "status": "00", "code": 0, "termList": [{ "id": "term-mock", "name": "2026-2027 第一学期", "isActive": 1 }] }`。
 
 ### POST `/wxxcx/sunrun/getSchoolTerm`
 
-返回 `{ "status": "00", "code": 0, "body": [] }`。
+返回 `{ "status": "00", "code": 0, "body": [], "obj": { "id": "term-mock", "name": "2026-2027 第一学期" } }`。
 
 ### POST `/wxxcx/sunrun/getSchoolMonthByTerm`
 
-返回 `{ "status": "00", "code": 0, "body": [] }`。
+返回 `{ "status": "00", "code": 0, "monthList": [{ "monthId": "09", "monthName": "9月" }, ...] }`。
+
+### 分包相关接口
+
+- `POST /wxxcx/platform/mornSign/morningExercises`：返回 `{ "status": "00", "code": 0, "msg": "签到成功" }`。
+- `POST /wxxcx/platform/mornSign/getMornSignArchDetail`：返回当月早操汇总和一条 `scoreList` 记录。
+- `POST /wxxcx/sunrun/getOtherSportInfo`：返回 `body`，含 `enabled`、`status`、`submitCount`、`maxSubmitCount`、`dayLimit`、`sportDate`、`canSubmit`、`images`、`description` 等。
+- `POST /wxxcx/sunrun/submitOtherSport`：返回 `{ "status": "00", "code": 0, "msg": "提交成功" }`。
+- `POST /wxxcx/sunrun/getAppealList`：返回 `recordVos`，两条示例申诉，按请求的 `projectName` 过滤。
+- `POST /wxxcx/sunrun/getAppealById`：返回一条申诉详情，含 `id`、`appealStatus`、`paperId`、`scantronId`、`paperName`、`appealDescription`、`remark` 等。
+- `POST /wxxcx/sunrun/checkAppealLimit`：返回 `body: { isLimit: false, rejectCount: 0 }`。
+- `POST /wxxcx/sunrun/submitAppeal`、`submitAppealNew`：返回申诉提交成功。
+- `POST /wxxcx/platform/sunrunFace/getNoSunRunAppealConfig`、`appealSunRunFaceOn`：返回 `noSunRunAppeal: "0"`、`freeAppeal: "0"` 等申诉开关。
+- `POST /wxxcx/platform/sunrunFace/checkFaceAppealSunRun`：返回 `status: "00"` 和模拟人脸 token。
+- `POST /wxxcx/platform/sunrunFace/checkFace`：返回 `faceCodeEntityList`，包含一条通过的校验结果。
+- `POST /wxxcx/platform/sunrunFace/checkFaceSave`：返回 `obj: { wearGlasses: 0 }`。
+- `POST /wxxcx/endurance/getFailRecords`：返回 `body: []`。
+- `GET /mock-upload.svg`：返回占位图片，供 `uploadFile` 模拟上传后的地址使用。
 
 ### GET `/_debug/state`
 
@@ -657,9 +688,9 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 ### GET `/miniapp.html` `/miniapp.js` `/miniapp/template.js`
 
-原始小程序页面的渲染入口。`/miniapp.html` 在网页左侧的悬浮面板里用 iframe 加载（按钮打开或收起），轮询 `GET /api/shell/view` 并按返回的渲染树绘制，把点击、输入、触摸、弹窗、tabbar、返回和下拉刷新回传给 shell。`/miniapp/template.js` 返回 `app/app-wxss.js`（首次读取后缓存），页面用其中注册的 WXSS 函数按需注入当前页面和组件的样式。
+原始小程序页面的渲染入口。`/miniapp.html` 在网页左侧的悬浮面板里用 iframe 加载（按钮打开或收起），轮询 `GET /api/shell/view` 并按返回的渲染树绘制，把点击、输入、触摸、视频事件、弹窗、tabbar、返回和下拉刷新回传给 shell。`/miniapp/template.js` 返回 `app/app-wxss.js` 和各已解包分包 `page-frame.js` 的拼接结果（首次读取后缓存），页面用其中注册的 WXSS 函数按需注入当前页面和组件的样式。
 
-页面栈、组件、事件和微信 API 都在 shell 运行；client 只负责显示。当前范围是首页、跑步、结算、设置、我的；登录页和分包页面未纳入，地图是简化的 SVG 路线。
+页面栈、组件、事件和微信 API 都在 shell 运行；client 只负责显示。当前范围是首页、跑步、结算、设置、我的和已解包的分包页面；登录页和未解包的分包未纳入，地图是简化的 SVG 路线。
 
 ### GET `/icon/*` `/miniapp-assets/*`
 

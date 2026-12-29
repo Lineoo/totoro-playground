@@ -5,6 +5,8 @@ const zlib = require('zlib');
 const DEFAULT_BASE = 'https://wxxcx.xtotoro.com';
 const PERIODIC = ['/getRunPointList', '/getRunPointListAbnormal', '/getCameraPolling'];
 const CAMERA_PATH = 'wxfile://tmp/camera.jpg';
+const PLACEHOLDER_PATH = 'wxfile://tmp/placeholder.svg';
+const PLACEHOLDER_FILE = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" fill="#d9e3ea"/><circle cx="160" cy="110" r="52" fill="#7b9ab3"/><rect x="70" y="190" width="180" height="18" rx="9" fill="#9db4c6"/></svg>';
 const REFERER = 'https://servicewechat.com/wx8e8598deed63f9b1/75/page-frame.html';
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
@@ -159,6 +161,7 @@ function createWx(options) {
   const baseUrl = (opt.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
   const device = opt.device || {};
   const userAgent = typeof opt.userAgent === 'function' ? opt.userAgent : () => '';
+  const signals = typeof opt.signals === 'function' ? opt.signals : () => ({ gps: true, sensors: true });
   const requests = [];
   const events = [];
   const locationHandlers = [];
@@ -173,6 +176,8 @@ function createWx(options) {
     lastRedirect: null,
     lastModal: null,
     bgAudio: null,
+    clipboard: '',
+    scan: '',
   };
 
   function log(...args) {
@@ -374,6 +379,15 @@ function createWx(options) {
         fontSizeSetting: 16,
       };
     },
+    getSystemSetting() {
+      record('device', '读取系统开关', '');
+      return {
+        bluetoothEnabled: false,
+        locationEnabled: !!signals().gps,
+        wifiEnabled: true,
+        deviceOrientation: 'portrait',
+      };
+    },
     getSystemInfo(opts) {
       const o = opts || {};
       const info = this.getSystemInfoSync();
@@ -390,6 +404,29 @@ function createWx(options) {
         includePoints() {}, getCenterLocation(opts) { const o = opts || {}; if (typeof o.success === 'function') setImmediate(() => o.success(state.location)); },
         translateMarker() {}, getRegion() {},
       };
+    },
+    createVideoContext(id) {
+      const video = {
+        play() { record('device', '播放视频', id || ''); },
+        pause() { record('device', '暂停视频', id || ''); },
+        stop() { record('device', '停止视频', id || ''); },
+        seek(seconds) { record('device', '跳转视频', `${id || ''} ${seconds}`); },
+        playbackRate(rate) { record('device', '视频倍速', rate); },
+        requestFullScreen() {},
+        exitFullScreen() {},
+        showStatusBar() {},
+        hideStatusBar() {},
+      };
+      return video;
+    },
+    createIntersectionObserver() {
+      const observer = {
+        relativeToViewport() { return observer; },
+        relativeTo() { return observer; },
+        observe() {},
+        disconnect() {},
+      };
+      return observer;
     },
     createCameraContext() {
       return {
@@ -412,14 +449,17 @@ function createWx(options) {
     },
     getFileSystemManager() {
       return {
+        readFileSync(filePath, encoding) {
+          const file = readFile(filePath, encoding);
+          if (file === null) throw new Error('readFileSync:fail ' + (filePath || ''));
+          return file;
+        },
         readFile(opts) {
           const o = opts || {};
           if (o.filePath === CAMERA_PATH) record('camera', '读取照片文件', o.encoding === 'base64' ? 'base64' : 'binary');
           setImmediate(() => {
-            if (o.filePath === CAMERA_PATH && state.camera && state.camera.base64) {
-              const data = o.encoding === 'base64'
-                ? state.camera.base64
-                : Buffer.from(state.camera.base64, 'base64');
+            const data = readFile(o.filePath, o.encoding);
+            if (data !== null) {
               const result = { data };
               if (typeof o.success === 'function') o.success(result);
               if (typeof o.complete === 'function') o.complete(result);
@@ -430,6 +470,83 @@ function createWx(options) {
           });
         },
       };
+    },
+    chooseMedia(opts) {
+      const o = opts || {};
+      const filePath = state.camera && state.camera.base64 ? CAMERA_PATH : PLACEHOLDER_PATH;
+      record('device', '选择图片', filePath);
+      setImmediate(() => {
+        const file = { tempFilePath: filePath, thumbTempFilePath: filePath, size: fileSize(state, filePath), fileType: 'image', width: 320, height: 240, duration: 0 };
+        const result = { type: 'image', tempFiles: [file] };
+        if (typeof o.success === 'function') o.success(result);
+        if (typeof o.complete === 'function') o.complete(result);
+      });
+    },
+    chooseImage(opts) {
+      const o = opts || {};
+      const filePath = state.camera && state.camera.base64 ? CAMERA_PATH : PLACEHOLDER_PATH;
+      record('device', '选择图片', filePath);
+      setImmediate(() => {
+        const result = { tempFilePaths: [filePath], tempFiles: [{ path: filePath, size: fileSize(state, filePath) }] };
+        if (typeof o.success === 'function') o.success(result);
+        if (typeof o.complete === 'function') o.complete(result);
+      });
+    },
+    uploadFile(opts) {
+      const o = opts || {};
+      record('device', '上传文件', o.filePath || '');
+      setImmediate(() => {
+        const result = { statusCode: 200, data: JSON.stringify({ status: '00', code: 0, body: [{ url: '/mock-upload.svg' }] }), header: {} };
+        if (typeof o.success === 'function') o.success(result);
+        if (typeof o.complete === 'function') o.complete(result);
+      });
+    },
+    getFileInfo(opts) {
+      const o = opts || {};
+      const size = fileSize(state, o.filePath);
+      setImmediate(() => {
+        const result = { size, digest: '', errMsg: 'getFileInfo:ok' };
+        if (typeof o.success === 'function') o.success(result);
+        if (typeof o.complete === 'function') o.complete(result);
+      });
+    },
+    getClipboardData(opts) {
+      const o = opts || {};
+      record('device', '读取剪贴板', '');
+      setImmediate(() => {
+        if (typeof o.success === 'function') o.success({ data: state.clipboard });
+        if (typeof o.complete === 'function') o.complete({ data: state.clipboard });
+      });
+    },
+    setClipboardData(opts) {
+      const o = opts || {};
+      state.clipboard = o.data === undefined || o.data === null ? '' : String(o.data);
+      record('device', '写入剪贴板', state.clipboard.length);
+      callbackResult(o, { errMsg: 'setClipboardData:ok' });
+    },
+    scanCode(opts) {
+      const o = opts || {};
+      record('device', '扫码', state.scan);
+      setImmediate(() => {
+        if (!state.scan) {
+          if (typeof o.fail === 'function') o.fail({ errMsg: 'scanCode:fail no scan result' });
+          if (typeof o.complete === 'function') o.complete({});
+          return;
+        }
+        const result = { result: state.scan, scanType: 'QR_CODE', charSet: 'utf-8', path: '' };
+        if (typeof o.success === 'function') o.success(result);
+        if (typeof o.complete === 'function') o.complete(result);
+      });
+    },
+    previewImage(opts) {
+      callbackResult(opts || {}, { errMsg: 'previewImage:ok' });
+    },
+    base64ToArrayBuffer(base64) {
+      const buf = Buffer.from(String(base64 || ''), 'base64');
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+    arrayBufferToBase64(buffer) {
+      return Buffer.from(buffer || []).toString('base64');
     },
     getBackgroundAudioManager() {
       if (!state.bgAudio) state.bgAudio = createAudioContext('bg');
@@ -653,10 +770,25 @@ function createWx(options) {
     for (const cb of gyroHandlers.slice()) cb(data);
   }
   function setCamera(photo) { state.camera = photo && photo.base64 ? { base64: String(photo.base64) } : null; }
+  function setScan(result) { state.scan = String(result || ''); }
+  function readFile(filePath, encoding) {
+    if (filePath === CAMERA_PATH && state.camera && state.camera.base64) {
+      return encoding === 'base64' ? state.camera.base64 : Buffer.from(state.camera.base64, 'base64');
+    }
+    if (filePath === PLACEHOLDER_PATH) {
+      return encoding === 'base64' ? Buffer.from(PLACEHOLDER_FILE).toString('base64') : Buffer.from(PLACEHOLDER_FILE);
+    }
+    return null;
+  }
+  function fileSize(state, filePath) {
+    if (filePath === CAMERA_PATH && state.camera && state.camera.base64) return Math.floor(state.camera.base64.length * 3 / 4);
+    if (filePath === PLACEHOLDER_PATH) return Buffer.byteLength(PLACEHOLDER_FILE);
+    return 0;
+  }
 
   function pending() { return state.pending; }
 
-  return { wx, storage, state, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers };
+  return { wx, storage, state, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, setScan, pending, baseUrl, locationHandlers };
 }
 
 module.exports = { createWx, wechatRequest, DEFAULT_BASE, clone, CAMERA_PATH };

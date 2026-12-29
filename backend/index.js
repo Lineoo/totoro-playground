@@ -3,6 +3,7 @@ const http = require('http');
 
 const MAX_REQUESTS = 500;
 const MAX_BODY = 20 * 1024 * 1024;
+const MOCK_UPLOAD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" fill="#d9e3ea"/><circle cx="160" cy="110" r="52" fill="#7b9ab3"/><rect x="70" y="190" width="180" height="18" rx="9" fill="#9db4c6"/></svg>';
 
 const DATA = require('./data.json');
 const STUDENT = DATA.student;
@@ -143,6 +144,17 @@ function stateSnapshot(state) {
 }
 
 function answer(pathname, origin, req, body, state) {
+  const today = new Date();
+  const dateText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const morningPoint = TASK.runPointList[0];
+  const morningPoints = [
+    { taskId: 'morn-mock', pointId: 'morn-mock-1', pointName: '早操打卡点 A', latitude: morningPoint.pointList[0].latitude, longitude: morningPoint.pointList[0].longitude, qrCode: 'MORN-MOCK-1' },
+    { taskId: 'morn-mock', pointId: 'morn-mock-2', pointName: '早操打卡点 B', latitude: morningPoint.pointList[2].latitude, longitude: morningPoint.pointList[2].longitude, qrCode: 'MORN-MOCK-2' },
+  ];
+  const appealRecords = [
+    { appealId: 'appeal-mock-1', projectName: '阳光跑', appealStatus: '1', remark: '已补录成绩', paperName: TASK.name, paperId: TASK.id, scantronId: 'mock-scantron-1', appealDate: dateText, beginTime: '08:00:00', appealDescription: '定位异常，申请补录', campusName: STUDENT.schoolName, toltalRun: '3.20' },
+    { appealId: 'appeal-mock-2', projectName: '阳光跑', appealStatus: '3', remark: '轨迹证据不足', paperName: TASK.name, paperId: TASK.id, scantronId: '', appealDate: dateText, beginTime: '09:00:00', appealDescription: '想重新提交成绩', campusName: STUDENT.schoolName, toltalRun: '0.00' },
+  ];
   if (pathname === '/wxapi/platform/active/getSunRunSchoolList') {
     return { body: [{ schoolCode: STUDENT.schoolCode, schoolName: STUDENT.schoolName, domainUrl: origin }] };
   }
@@ -222,18 +234,86 @@ function answer(pathname, origin, req, body, state) {
     };
   }
   if (pathname === '/wxxcx/platform/mornSign/getMornSignPaper') {
-    return { status: '00', code: 0, message: '本学校无需签到！', signPointList: [] };
+    return {
+      status: '00', code: 0, message: '', offsetRange: 50,
+      startTime: '06:00', endTime: '22:00', dayNeedSignCount: 1, dayCompSignCount: 0, records: [],
+      signPointList: morningPoints,
+    };
   }
+  if (pathname === '/wxxcx/platform/mornSign/morningExercises') return { status: '00', code: 0, msg: '签到成功' };
+  if (pathname === '/wxxcx/platform/mornSign/getMornSignArchDetail') {
+    return { status: '00', code: 0, completedTimes: 1, incompleteTimes: 0, requireNumber: 1, scoreList: [{ date: dateText, time: '07:00:00' }] };
+  }
+  if (pathname === '/wxxcx/sunrun/getOtherSportInfo') {
+    return {
+      status: '00', code: 0,
+      body: {
+        enabled: true, status: 'none', auditRemark: '', submitCount: 0, maxSubmitCount: 2,
+        usedCount: 0, dayLimit: 1, sportDate: dateText, canSubmit: true,
+        blockReason: '', images: [], description: '',
+      },
+    };
+  }
+  if (pathname === '/wxxcx/sunrun/submitOtherSport') return { status: '00', code: 0, msg: '提交成功' };
+  if (pathname === '/wxxcx/sunrun/getAppealList') {
+    const project = body && typeof body === 'object' ? String(body.projectName || '') : '';
+    return { status: '00', code: 0, recordVos: appealRecords.filter((r) => !project || r.projectName === project) };
+  }
+  if (pathname === '/wxxcx/sunrun/getAppealById') {
+    const id = body && typeof body === 'object' ? String(body.appealId || '') : '';
+    const record = appealRecords.find((r) => r.appealId === id) || appealRecords[0];
+    return Object.assign({ id: record.appealId, projectId: 'SYSTEM_PRODUCT-20210616000001' }, record);
+  }
+  if (pathname === '/wxxcx/sunrun/checkAppealLimit') return { status: '00', code: 0, body: { isLimit: false, rejectCount: 0 } };
+  if (pathname === '/wxxcx/sunrun/submitAppeal' || pathname === '/wxxcx/sunrun/submitAppealNew') {
+    return { status: '00', code: 0, msg: '申诉提交成功' };
+  }
+  if (pathname === '/wxxcx/platform/sunrunFace/getNoSunRunAppealConfig') {
+    return { status: '00', code: 0, body: { noSunRunAppeal: '0', freeAppeal: '0' } };
+  }
+  if (pathname === '/wxxcx/platform/sunrunFace/appealSunRunFaceOn') {
+    return { status: '00', code: 0, body: { sunrunAppealFaceOn: 0, sunrunAppealFaceTime: 0, noSunRunAppeal: '0', freeAppeal: '0' } };
+  }
+  if (pathname === '/wxxcx/platform/sunrunFace/checkFaceAppealSunRun') return { status: '00', code: 0, obj: 'mock-face-token' };
+  if (pathname === '/wxxcx/platform/sunrunFace/checkFace') {
+    return { status: '00', code: 0, faceCodeEntityList: [{ status: '1', msg: '校验通过' }] };
+  }
+  if (pathname === '/wxxcx/platform/sunrunFace/checkFaceSave') {
+    return { status: '00', code: 0, obj: { wearGlasses: 0 } };
+  }
+  if (pathname === '/wxxcx/endurance/getFailRecords') return { status: '00', code: 0, body: [] };
   if (pathname === '/wxxcx/platform/note/selectSunRunNote') return { status: '00', code: 0, body: [] };
   if (pathname === '/wxxcx/sunrun/getSunRunFirstConfiguration') {
     return { status: '00', code: 0, obj: { studentNameLoginType: 1 } };
   }
-  if (pathname === '/wxxcx/sunrun/getSunrunPaperList') return { status: '00', code: 0, body: [TASK] };
+  if (pathname === '/wxxcx/sunrun/getSunrunPaperList') return { status: '00', code: 0, body: [TASK], sunrunTaskList: [TASK] };
   if (pathname === '/wxxcx/sunrun/getSunrunArch' || pathname === '/wxxcx/sunrun/selectSunRunDayScantronList') {
     return { status: '00', code: 0, body: [] };
   }
-  if (pathname === '/wxxcx/sunrun/getTermList' || pathname === '/wxxcx/sunrun/getSchoolTerm' || pathname === '/wxxcx/sunrun/getSchoolMonthByTerm') {
-    return { status: '00', code: 0, body: [] };
+  if (pathname === '/wxxcx/sunrun/getTermList') {
+    return { status: '00', code: 0, termList: [{ id: 'term-mock', name: '2026-2027 第一学期', isActive: 1 }] };
+  }
+  if (pathname === '/wxxcx/sunrun/getSchoolTerm') {
+    return { status: '00', code: 0, body: [], obj: { id: 'term-mock', name: '2026-2027 第一学期' } };
+  }
+  if (pathname === '/wxxcx/sunrun/getSchoolMonthByTerm') {
+    return {
+      status: '00', code: 0, monthList: [
+        { monthId: '09', monthName: '9月' }, { monthId: '10', monthName: '10月' },
+        { monthId: '11', monthName: '11月' }, { monthId: '12', monthName: '12月' },
+      ],
+    };
+  }
+  if (pathname === '/wxxcx/sunrun/getSunrunArch') {
+    return {
+      status: '00', code: 0, requireNumber: 3, completedTimes: 1, incompleteTimes: 0, totalMileage: '3.20',
+      data: [{
+        scoreId: 'score-mock-1', paperId: TASK.id, paperName: TASK.name, runType: '0',
+        km: '3.20', usedTime: '00:18:30', runTime: '00:18:30', startTmie: `${dateText} 07:00:00`, endTmie: `${dateText} 07:18:30`,
+        trajectorySimilary: '0.95', fitDegree: '0.95', flag: '0', passed: '1',
+        scorePassType: '1', scorePassRemark: '合格', generateDate: dateText,
+      }],
+    };
   }
   return { status: '00', code: 0, msg: 'backend: ' + pathname };
 }
@@ -263,6 +343,11 @@ function createServer(opts) {
           return reply(res, { inbound: requests });
         }
         return reply(res, { error: '只支持 GET / DELETE' }, 405);
+      }
+      if (url.pathname === '/mock-upload.svg') {
+        res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-length': Buffer.byteLength(MOCK_UPLOAD_SVG) });
+        res.end(MOCK_UPLOAD_SVG);
+        return;
       }
 
       const buffer = (req.method === 'GET' || req.method === 'HEAD') ? Buffer.alloc(0) : await readBody(req);

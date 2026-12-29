@@ -47,7 +47,7 @@ shell/
 - 设备信息默认是 `Xiaomi 14 / Android 14 / 微信 8.0.66 / Chrome 146`，UA 带有 `XWEB`、`MMWEBSDK`、`MMWEBID`、`NetType` 字段，`MMWEBID` 默认随机生成；可通过 `POST /device` 修改，UA 和 `getSystemInfoSync` 会同步更新。HTTP 请求只在关闭域名校验时才会发出，此时 Referer 按浏览器规则被剔除；HTTPS 请求始终带 `servicewechat.com` 的 Referer。
 - 不会自动 `wx.login` 刷新 token。token 过期会在 `POST /token` 阶段直接报错。
 - shell 不画界面，由 client 按渲染树显示；不会播放音频。摄像头只提供照片文件，不做真实采集。
-- 登录页、学号绑定和分包页面未纳入主流程；进入未加载的分包页面会导航失败。地图为简化显示，没有真实瓦片和手势。
+- 登录页、学号绑定和未解包的其余分包未纳入主流程。地图为简化显示，没有真实瓦片和手势；视频、扫码、选图和上传都是模拟行为。
 - 壳子直接调用 `stopRun`，绕过 UI 的“未达里程/结束确认”，但服务端仍会按自己的规则判定。
 - 离场保护默认保留；如果注入的坐标不是学校路线，可能触发离场暂停或终止，可用 `offsiteGuard: false` 关闭。
 - 服务默认只监听本机，没有鉴权；对外暴露前自行处理网络和访问控制。

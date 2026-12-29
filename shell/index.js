@@ -31,6 +31,8 @@ API（JSON）:
   POST   /signals                  { gps?, sensors? }
   POST   /camera                   { base64 } 或 { path }
   DELETE /camera                   清空照片
+  POST   /scan                     { result } 下一次扫码返回值
+  DELETE /scan                     清空扫码返回值
   GET    /route                    加载并返回当前任务和路线（开跑前）?runType=0
   GET    /view                     读取当前页面的渲染树和原生 UI 状态
   POST   /event                    回传页面事件 { type, path, detail }
@@ -184,6 +186,8 @@ function createServer(phone) {
       else if (method === 'POST' && pathname === '/signals') result = phone.setSignals(body);
       else if (method === 'POST' && pathname === '/camera') result = phone.setCamera(body);
       else if (method === 'DELETE' && pathname === '/camera') result = phone.clearCamera();
+      else if (method === 'POST' && pathname === '/scan') result = phone.setScan(body);
+      else if (method === 'DELETE' && pathname === '/scan') result = phone.clearScan();
       else if (method === 'POST' && pathname === '/run') result = await phone.startRun(body);
       else if (method === 'POST' && pathname === '/run/stop') result = await phone.stopRun();
       else return send(res, 404, { error: '没有这个接口: ' + method + ' ' + pathname });
