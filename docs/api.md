@@ -218,7 +218,7 @@ token 失效或学校后端不对会在这里报错。
 { "type": "tap", "path": [27, 25, 24, 23, 2], "detail": {} }
 ```
 
-返回最新的 `/view` 快照。支持 `tap`、`input`、`change`、`confirm`、`touchstart`、`touchmove`、`touchend`、`touchcancel`、`focus`、`blur`、`transitionend`；触摸事件可带 `touches` 和 `changedTouches`。
+返回最新的 `/view` 快照。支持 `tap`、`longpress`、`input`、`change`、`confirm`、`touchstart`、`touchmove`、`touchend`、`touchcancel`、`focus`、`blur`、`transitionend`；触摸事件可带 `touches` 和 `changedTouches`。
 
 ### POST `/modal`
 
@@ -563,7 +563,7 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 ### GET `/miniapp.html` `/miniapp.js` `/miniapp/template.js`
 
-原始小程序页面的渲染入口。`/miniapp.html` 在网页的“小程序”页签里用 iframe 加载，轮询 `GET /api/shell/view` 并按返回的渲染树绘制，把点击、输入、触摸、弹窗、tabbar、返回和下拉刷新回传给 shell。`/miniapp/template.js` 返回 `app/app-wxss.js`（首次读取后缓存），页面用其中注册的 WXSS 函数按需注入当前页面和组件的样式。
+原始小程序页面的渲染入口。`/miniapp.html` 在网页左侧的悬浮面板里用 iframe 加载（按钮打开或收起），轮询 `GET /api/shell/view` 并按返回的渲染树绘制，把点击、输入、触摸、弹窗、tabbar、返回和下拉刷新回传给 shell。`/miniapp/template.js` 返回 `app/app-wxss.js`（首次读取后缓存），页面用其中注册的 WXSS 函数按需注入当前页面和组件的样式。
 
 页面栈、组件、事件和微信 API 都在 shell 运行；client 只负责显示。当前范围是首页、跑步、结算、设置、我的；登录页和分包页面未纳入，地图是简化的 SVG 路线。
 

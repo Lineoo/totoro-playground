@@ -520,12 +520,45 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
 .sub-tab:hover { filter: none; color: var(--ink); }
 .sub-body { min-height: 96px; }
 
-.miniapp-stage {
+.mini-panel {
+  position: fixed;
+  left: 0;
+  top: 100px;
+  z-index: 1100;
   display: flex;
-  justify-content: center;
-  padding: 16px 0 8px;
-  overflow-x: auto;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 12px;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 0.2s ease, visibility 0.2s;
 }
+.mini-panel.open { transform: none; visibility: visible; }
+.mini-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mini-head button { padding: 3px 10px; }
+.mini-toggle {
+  position: fixed;
+  left: 0;
+  top: 50%;
+  z-index: 1200;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  padding: 14px 7px;
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  letter-spacing: 2px;
+  box-shadow: 0 8px 24px rgba(36, 48, 59, 0.2);
+}
+.mini-body { overflow: hidden; }
+.mini-scale { transform-origin: top left; }
 .miniapp-phone {
   flex: 0 0 auto;
   width: 410px;

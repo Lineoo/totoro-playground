@@ -1084,12 +1084,33 @@ function showTab(name) {
   for (const page of document.querySelectorAll('main.page')) {
     page.hidden = page.id !== 'page-' + name;
   }
-  if (name === 'miniapp') {
-    const frame = document.getElementById('miniappFrame');
-    if (frame && !frame.getAttribute('src')) frame.src = frame.dataset.src;
-  }
   if (name === 'home' && mapView) requestAnimationFrame(() => mapView.invalidateSize());
   renderMpMessages();
+}
+
+const miniBody = $('miniBody');
+function layoutMini() {
+  if (miniBody.hidden) return;
+  const top = document.querySelector('.topbar').offsetHeight + 12;
+  const avail = window.innerHeight - top - document.querySelector('.mini-head').offsetHeight - 24;
+  const scale = Math.max(0.25, Math.min(1, (window.innerWidth - 32) / 410, avail / 864));
+  $('miniPanel').style.top = top + 'px';
+  $('miniScale').style.transform = `scale(${scale})`;
+  miniBody.style.width = Math.round(410 * scale) + 'px';
+  miniBody.style.height = Math.round(864 * scale) + 'px';
+}
+
+function toggleMini() {
+  const open = miniBody.hidden;
+  miniBody.hidden = !open;
+  $('miniPanel').classList.toggle('open', open);
+  $('miniToggle').hidden = open;
+  $('miniToggle').setAttribute('aria-expanded', String(open));
+  if (open) {
+    const frame = $('miniappFrame');
+    if (!frame.getAttribute('src')) frame.src = frame.dataset.src;
+    layoutMini();
+  }
 }
 
 function showStep(index) {
@@ -1193,6 +1214,9 @@ $('mainTabs').addEventListener('click', (event) => {
   const btn = event.target.closest('.tab');
   if (btn) showTab(btn.dataset.tab);
 });
+
+$('miniToggle').addEventListener('click', toggleMini);
+$('miniClose').addEventListener('click', toggleMini);
 
 $('stepper').addEventListener('click', (event) => {
   const btn = event.target.closest('.step-btn');
@@ -1407,7 +1431,10 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) load();
 });
 
-window.addEventListener('resize', () => requestAnimationFrame(drawSensorCharts));
+window.addEventListener('resize', () => {
+  requestAnimationFrame(drawSensorCharts);
+  layoutMini();
+});
 setInterval(idleNoiseTick, 1000);
 
 async function init() {

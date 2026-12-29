@@ -23,12 +23,24 @@
     <button class="tab active" data-tab="home">首页</button>
     <button class="tab" data-tab="env">环境模拟</button>
     <button class="tab" data-tab="backend">后端仿真</button>
-    <button class="tab" data-tab="miniapp">小程序</button>
   </nav>
 </div>
 
 <div id="notice" class="notice" hidden></div>
 <div id="mpMessages" class="mp-messages" hidden></div>
+
+<button id="miniToggle" class="mini-toggle" type="button" aria-controls="miniBody" aria-expanded="false">小程序</button>
+<aside id="miniPanel" class="mini-panel">
+  <div class="mini-head">
+    <span>小程序</span>
+    <button id="miniClose" class="ghost" type="button">收起</button>
+  </div>
+  <div id="miniBody" class="mini-body" hidden>
+    <div id="miniScale" class="mini-scale">
+      <div class="miniapp-phone"><iframe id="miniappFrame" data-src="/miniapp.html" title="原始小程序页面"></iframe></div>
+    </div>
+  </div>
+</aside>
 
 <!-- 首页：启动 -> 登录 -> 设置 -> 跑步 -> 结算 -->
 <main id="page-home" class="page">
@@ -328,17 +340,6 @@
       </section>
     </section>
   </div>
-</main>
-
-<!-- 原始小程序页面 -->
-<main id="page-miniapp" class="page" hidden>
-  <section class="panel">
-    <h2>原始小程序页面</h2>
-    <p class="hint">页面逻辑、组件和 wx API 都在 shell 里运行，这里只负责显示当前页面并回传操作。支持首页、跑步、结算、设置、我的；登录页和分包页面未纳入。</p>
-    <div class="miniapp-stage">
-      <div class="miniapp-phone"><iframe id="miniappFrame" data-src="/miniapp.html" title="原始小程序页面"></iframe></div>
-    </div>
-  </section>
 </main>
 
 <script src="/leaflet/leaflet.js"></script>

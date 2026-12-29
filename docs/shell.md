@@ -29,7 +29,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 | 组件系统 | 部分 | properties、data、observers（含 Vant `watch`）、behaviors、created/attached/ready/detached、methods、slots、`triggerEvent`、`selectComponent`、`selectAllComponents`；未实现 relations、externalClasses、pageLifetimes 等 |
 | WXML 模板 | 已实现 | 在 Node 主 realm 执行 `app/app-wxss.js` 里的 `$gwx`，按 `usingComponents` 递归展开组件和 slot；只加载根包模板，分包模板不加载 |
 | WXSS | 部分 | client 按当前页面和实际用到的组件调用 `__wxAppCode__[*.wxss]` 注入样式；没有组件级样式隔离，样式全部全局生效 |
-| 事件 | 部分 | client 回传 tap、input、change、confirm、touch*、focus、blur、transitionend，支持冒泡和 catch；scroll、longpress 等尚未接 |
+| 事件 | 部分 | client 回传 tap、input、change、confirm、touch*、longpress、focus、blur、transitionend，支持冒泡和 catch；触摸事件来自 iframe 内的真实 touch 事件（桌面需用 DevTools 设备模式或触摸屏），按住 350ms 不动会合成 longpress；scroll 等尚未接 |
 | 下拉刷新 | 部分 | `onPullDownRefresh`、`wx.stopPullDownRefresh` 已实现，可由 client 手势或 `POST /pull-refresh` 触发；`startPullDownRefresh` 未实现 |
 | tabbar / 导航栏 | 已实现 | 按 `app-config.json` 的 `tabBar` 绘制原生 tabbar（含 base64 图标），页面 `window` 配置控制导航栏；应用没有使用自定义 tabbar |
 | 登录态 | 已实现 | 通过 `POST /token` 注入 token 和 userInfo，页面正常读写 storage；登录页不在主流程内 |
@@ -95,7 +95,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 
 - `GET /view` 返回当前页面的渲染树、页面配置和原生 UI 状态。
 - `POST /event` 回传页面事件，`POST /modal` 回答弹窗，`POST /tabbar` 切换 tab，`POST /back` 返回，`POST /pull-refresh` 触发下拉刷新。
-- client 打开过“小程序”页签后，`showModal` 会等待界面响应；未打开时保持无人值守自动处理（默认确认，`重试提交`、`去打卡`、`去核验`、`去制证` 按取消）。
+- client 打开过左侧小程序悬浮面板后，`showModal` 会等待界面响应；未打开时保持无人值守自动处理（默认确认，`重试提交`、`去打卡`、`去核验`、`去制证` 按取消）。
 
 ## 未模拟
 

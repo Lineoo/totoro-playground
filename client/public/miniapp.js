@@ -284,10 +284,47 @@
       state.treeKey = treeKey;
       state.path = snap.path || '';
       const scrollTop = pathChanged ? 0 : pageScroll.scrollTop;
-      appEl.replaceChildren(renderNode(snap.tree, snap) || document.createDocumentFragment());
+      const next = el('div');
+      next.appendChild(renderNode(snap.tree, snap) || document.createDocumentFragment());
+      reconcileChildren(appEl, next);
       pageScroll.scrollTop = scrollTop;
     }
     renderChrome(snap);
+  }
+
+  function reconcileChildren(parent, nextParent) {
+    const next = Array.from(nextParent.childNodes);
+    for (let i = 0; i < next.length; i++) {
+      const incoming = next[i];
+      const current = parent.childNodes[i];
+      if (!current) {
+        parent.appendChild(incoming);
+        continue;
+      }
+      const merged = reconcileNode(current, incoming);
+      if (merged !== current) parent.replaceChild(merged, current);
+    }
+    while (parent.childNodes.length > next.length) parent.removeChild(parent.lastChild);
+  }
+
+  function reconcileNode(current, incoming) {
+    if (current.nodeType !== incoming.nodeType) return incoming;
+    if (current.nodeType !== 1) {
+      if (current.nodeValue !== incoming.nodeValue) current.nodeValue = incoming.nodeValue;
+      return current;
+    }
+    if (current.tagName !== incoming.tagName) return incoming;
+    if (current.tagName === 'WX-INPUT' || current.tagName === 'WX-TEXTAREA') {
+      return current.contains(document.activeElement) ? current : incoming;
+    }
+    for (const attr of Array.from(current.attributes)) {
+      if (!incoming.hasAttribute(attr.name)) current.removeAttribute(attr.name);
+    }
+    for (const attr of Array.from(incoming.attributes)) {
+      if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+    }
+    reconcileChildren(current, incoming);
+    return current;
   }
 
   async function post(path, body) {
@@ -352,14 +389,18 @@
     return post('/api/shell/event', Object.assign({ type, path, detail: detail || {} }, extra || {}));
   }
 
-  pageScroll.addEventListener('click', (e) => {
-    const sw = e.target && e.target.closest ? e.target.closest('wx-switch') : null;
+  function sendTap(target) {
+    const sw = target && target.closest ? target.closest('wx-switch') : null;
     if (sw && pageScroll.contains(sw)) {
       const checked = sw.getAttribute('data-checked') === 'true';
       sendEvent('change', sw, { value: !checked });
       return;
     }
-    sendEvent('tap', e.target, {});
+    sendEvent('tap', target, {});
+  }
+
+  pageScroll.addEventListener('click', (e) => {
+    sendTap(e.target);
   });
 
   pageScroll.addEventListener('input', (e) => {
@@ -421,6 +462,33 @@
       sendEvent(type, e.target, {}, { touches: touchList(e.touches), changedTouches: touchList(e.changedTouches) });
     }, { passive: true });
   }
+
+  const TOUCH_SLOP = 8;
+  let touchPress = null;
+  function clearTouchPress() {
+    if (touchPress) {
+      clearTimeout(touchPress.timer);
+      touchPress = null;
+    }
+  }
+  function fireLongpress(press) {
+    const target = document.elementFromPoint(press.x, press.y) || press.target;
+    if (target) sendEvent('longpress', target, {});
+  }
+  pageScroll.addEventListener('touchstart', (e) => {
+    clearTouchPress();
+    const t = e.touches && e.touches[0];
+    if (!t) return;
+    touchPress = { x: t.clientX, y: t.clientY, target: e.target, timer: 0 };
+    touchPress.timer = setTimeout(() => { if (touchPress) fireLongpress(touchPress); }, 350);
+  }, { passive: true });
+  pageScroll.addEventListener('touchmove', (e) => {
+    if (!touchPress) return;
+    const t = e.touches && e.touches[0];
+    if (t && Math.hypot(t.clientX - touchPress.x, t.clientY - touchPress.y) > TOUCH_SLOP) clearTouchPress();
+  }, { passive: true });
+  pageScroll.addEventListener('touchend', clearTouchPress, { passive: true });
+  pageScroll.addEventListener('touchcancel', clearTouchPress, { passive: true });
 
   navBack.addEventListener('click', () => {
     post('/api/shell/back', {});
