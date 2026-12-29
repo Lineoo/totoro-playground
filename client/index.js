@@ -10,8 +10,12 @@ const STATIC = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/miniapp.html': ['miniapp.html', 'text/html; charset=utf-8'],
+  '/miniapp.js': ['miniapp.js', 'text/javascript; charset=utf-8'],
 };
 const LEAFLET_DIST = path.join(__dirname, 'node_modules', 'leaflet', 'dist');
+const APP_ROOT = path.join(__dirname, '..', 'app');
+let miniappTemplate = null;
 const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -264,6 +268,22 @@ function createServer(shell, backend) {
       if (req.method === 'GET' && pathname.startsWith('/leaflet/')) {
         const file = path.resolve(LEAFLET_DIST, '.' + pathname.slice('/leaflet'.length));
         if (!file.startsWith(LEAFLET_DIST + path.sep)) return send(res, 404, { error: '没有这个页面: ' + pathname });
+        try {
+          return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+        } catch (e) {
+          return send(res, 404, { error: '没有这个文件: ' + pathname });
+        }
+      }
+
+      if (req.method === 'GET' && pathname === '/miniapp/template.js') {
+        if (!miniappTemplate) miniappTemplate = fs.readFileSync(path.join(APP_ROOT, 'app-wxss.js'));
+        return send(res, 200, miniappTemplate, 'text/javascript; charset=utf-8');
+      }
+
+      if (req.method === 'GET' && (pathname.startsWith('/icon/') || pathname.startsWith('/miniapp-assets/'))) {
+        const rel = pathname.startsWith('/icon/') ? pathname : pathname.slice('/miniapp-assets'.length);
+        const file = path.resolve(APP_ROOT, '.' + rel);
+        if (!file.startsWith(APP_ROOT + path.sep)) return send(res, 404, { error: '没有这个文件: ' + pathname });
         try {
           return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
         } catch (e) {

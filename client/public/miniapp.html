@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>原始小程序页面</title>
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 390px;
+  height: 844px;
+  overflow: hidden;
+  background: #f7f7f7;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  color: #1a1a1a;
+}
+#screen { position: relative; width: 390px; height: 844px; display: flex; flex-direction: column; overflow: hidden; background: #f7f7f7; }
+.dsh-nav { flex: 0 0 auto; background: #fff; color: #000; }
+.dsh-nav-status { height: 24px; }
+.dsh-nav-bar { height: 44px; display: flex; align-items: center; justify-content: center; position: relative; font-size: 17px; font-weight: 600; }
+.dsh-nav-back { position: absolute; left: 0; top: 0; width: 48px; height: 44px; border: 0; background: transparent; color: inherit; font-size: 26px; line-height: 44px; cursor: pointer; }
+.dsh-nav-title { max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dsh-page { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; position: relative; z-index: 1; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.dsh-page::-webkit-scrollbar { display: none; }
+#app { min-height: 100%; }
+.dsh-tabbar { flex: 0 0 auto; height: 50px; display: flex; background: #fff; border-top: 1px solid #e5e5e5; }
+.dsh-tabbar-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; background: transparent; padding: 0; color: #8a8a8a; font-size: 10px; cursor: pointer; }
+.dsh-tabbar-item.active { color: #2c2c2c; }
+.dsh-tabbar-item img { width: 24px; height: 24px; display: block; }
+.dsh-overlay { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.45); }
+.dsh-modal { width: 290px; border-radius: 12px; background: #fff; overflow: hidden; text-align: center; }
+.dsh-modal-title { padding: 22px 24px 8px; font-size: 17px; font-weight: 600; color: #1a1a1a; }
+.dsh-modal-content { padding: 0 24px 20px; font-size: 15px; line-height: 1.55; color: #555; white-space: pre-wrap; }
+.dsh-modal-actions { display: flex; border-top: 1px solid #eee; }
+.dsh-modal-actions button { flex: 1; height: 48px; border: 0; background: transparent; font-size: 17px; cursor: pointer; color: #07c160; }
+.dsh-modal-actions button + button { border-left: 1px solid #eee; }
+.dsh-modal-actions button.cancel { color: #666; }
+.dsh-toast { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; max-width: 260px; padding: 12px 18px; border-radius: 8px; background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 14px; line-height: 1.5; text-align: center; pointer-events: none; }
+.dsh-loading { position: absolute; inset: 0; z-index: 25; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(0, 0, 0, 0.2); }
+.dsh-loading-box { min-width: 120px; padding: 18px 22px; border-radius: 10px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 14px; text-align: center; }
+.dsh-spinner { width: 26px; height: 26px; margin: 0 auto 10px; border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; border-radius: 50%; animation: dsh-spin 0.8s linear infinite; }
+@keyframes dsh-spin { to { transform: rotate(360deg); } }
+.dsh-status { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; background: #f7f7f7; color: #666; text-align: center; font-size: 14px; line-height: 1.7; }
+.dsh-pull { position: absolute; left: 0; right: 0; top: 70px; z-index: 15; display: flex; justify-content: center; pointer-events: none; font-size: 12px; color: #777; }
+.dsh-pull span { padding: 4px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
+.wx-comp { display: block; }
+wx-view, wx-scroll-view, wx-swiper, wx-swiper-item, wx-cover-view, wx-picker-view,
+wx-form, wx-navigator, wx-map, wx-canvas, wx-rich-text { display: block; }
+wx-text { display: inline; white-space: pre-wrap; }
+wx-image { display: inline-block; overflow: hidden; }
+wx-image > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+wx-scroll-view { overflow: auto; box-sizing: border-box; }
+wx-button {
+  display: block;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: #f8f8f8;
+  color: #000;
+  font-size: 18px;
+  line-height: 2.55;
+  text-align: center;
+  overflow: hidden;
+  cursor: pointer;
+}
+wx-button[disabled] { color: rgba(0, 0, 0, 0.3); background: #f7f7f7; }
+wx-input, wx-textarea { box-sizing: border-box; }
+wx-input { display: inline-block; overflow: hidden; }
+wx-input > input {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+}
+wx-textarea > textarea {
+  display: block;
+  width: 100%;
+  min-height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+wx-switch { display: inline-block; position: relative; width: 52px; height: 32px; vertical-align: middle; cursor: pointer; }
+wx-switch .dsh-switch-track { position: absolute; inset: 0; border-radius: 16px; background: #e5e5e5; transition: background 0.2s; }
+wx-switch .dsh-switch-thumb { position: absolute; top: 2px; left: 2px; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: left 0.2s; }
+wx-switch[data-checked="true"] .dsh-switch-track { background: #07c160; }
+wx-switch[data-checked="true"] .dsh-switch-thumb { left: 22px; }
+wx-map { position: relative; overflow: hidden; background: #e8ecef; }
+wx-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+wx-rich-text { white-space: pre-wrap; }
+[hidden] { display: none !important; }
+[data-hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="screen">
+  <div id="nav" class="dsh-nav" hidden>
+    <div class="dsh-nav-status"></div>
+    <div class="dsh-nav-bar">
+      <button id="navBack" class="dsh-nav-back" hidden>&lt;</button>
+      <div id="navTitle" class="dsh-nav-title"></div>
+    </div>
+  </div>
+  <div id="pageScroll" class="dsh-page"><div id="app"></div></div>
+  <div id="pullIndicator" class="dsh-pull" hidden><span>刷新中...</span></div>
+  <div id="tabbar" class="dsh-tabbar" hidden></div>
+  <div id="modal" class="dsh-overlay" hidden>
+    <div class="dsh-modal">
+      <div id="modalTitle" class="dsh-modal-title"></div>
+      <div id="modalContent" class="dsh-modal-content"></div>
+      <div id="modalActions" class="dsh-modal-actions"></div>
+    </div>
+  </div>
+  <div id="loading" class="dsh-loading" hidden><div class="dsh-loading-box"><div class="dsh-spinner"></div><div id="loadingTitle"></div></div></div>
+  <div id="toast" class="dsh-toast" hidden></div>
+  <div id="status" class="dsh-status" hidden></div>
+</div>
+<script>
+window.__vd_version_info__ = {};
+window.__webview_engine_version__ = 0.02;
+window.__rpxRecalculatingFuncs__ = [];
+window.__convertRpxToVw__ = false;
+window.__transformRpx__ = function (number) {
+  if (number === 0) return 0;
+  return Math.max(1, Math.floor(number / 750 * 390 + 1e-4));
+};
+</script>
+<script src="/miniapp/template.js"></script>
+<script src="/miniapp.js"></script>
+</body>
+</html>

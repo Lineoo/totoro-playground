@@ -1087,6 +1087,10 @@ function showTab(name) {
   for (const page of document.querySelectorAll('main.page')) {
     page.hidden = page.id !== 'page-' + name;
   }
+  if (name === 'miniapp') {
+    const frame = document.getElementById('miniappFrame');
+    if (frame && !frame.getAttribute('src')) frame.src = frame.dataset.src;
+  }
   if (name === 'home' && mapView) requestAnimationFrame(() => mapView.invalidateSize());
   renderMpMessages();
 }

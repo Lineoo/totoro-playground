@@ -1,8 +1,8 @@
 # 咱聊贝壳 #
 
-这个壳子是一个常驻的模拟手机服务器：内部持有一台“手机”的状态（微信运行时、跑步页实例、登录态、GPS、传感器、摄像头照片），外部通过 HTTP API 修改这些状态并观察运行结果。
+这个壳子是一个常驻的模拟手机服务器：内部持有一台“手机”的状态（微信运行时、小程序页面栈和组件、登录态、GPS、传感器、摄像头照片），外部通过 HTTP API 修改这些状态并观察运行结果。
 
-它直接加载 `../app/app-service.js` 里的原始 `pages/run/index.js` 模块，完整走原始跑步页的开跑、定位处理、离场保护、结束、成绩提交和轨迹详情上传逻辑。不渲染页面。
+它直接加载 `../app` 里的原始小程序页面逻辑和模板，运行页面栈、组件、事件和微信 API 模拟；shell 不画界面，只把渲染树和原生 UI 状态交给 client 显示。小程序侧模拟了哪些微信能力见 [docs/shell.md](../docs/shell.md)。
 
 ## 环境
 
@@ -38,6 +38,12 @@ node index.js
 - `DELETE /events` 清空动作记录
 - `GET /requests` 读取 shell 发给后端的出站请求记录（最多保留 500 条）
 - `DELETE /requests` 清空出站请求记录
+- `GET /view` 读取当前页面的渲染树、页面配置和原生 UI 状态
+- `POST /event` 回传页面事件（tap、input、touch 等）
+- `POST /modal` 回答当前弹窗
+- `POST /tabbar` 切换 tab
+- `POST /back` 返回上一页
+- `POST /pull-refresh` 触发当前页下拉刷新
 - `POST /device` 修改模拟手机的 `brand`、`model`、`system`、`buildId`、`xweb`、`mmwebSdk`、`mmwebId`，UA 会随之更新
 
 `/state` 大致结构：
@@ -128,18 +134,18 @@ curl -X POST localhost:18081/logout
 
 ## 它怎么工作
 
-1. `lib/phone.js` 创建并持有一个 `wx` 运行时、原始跑步页实例和手机状态。
-2. `POST /token` 用 token 调 `GetStudentInfoByToken` 拿 `snCode`、学校信息，写入模拟存储。
-3. `POST /location` 更新 GPS 状态，并在跑步页注册了定位回调时直接派发；跑步期间 shell 还会每秒把当前 GPS 状态补推给页面（如果期间没有新的定位推送），避免页面定位超时。传感器同理，`POST /accelerometer`、`POST /gyroscope` 会触发回调，跑步期间每秒补发带轻微噪声的传感器数据。
-4. `GET /route` 用同样的方式加载 `pages/run/index.js` 并等待任务和路线就绪，但不调用 `startRun`；返回任务、路线列表和当前选中的路线下标。
-5. `POST /run` 解析 `../app/app-service.js` 里的 `define(...)` 模块，加载原始 `pages/run/index.js`，调 `onLoad`/`onShow` 初始化任务和路线，再调 `startRun`。
-6. 后续由外部 API 逐点注入 GPS；`POST /run/stop` 调原页面的 `stopRun`，由原逻辑提交 `sunRunExercises` 和 `sunRunExercisesDetail`。
-7. `lib/wx.js` 模拟 `wx.getStorageSync/request/getLocation/onLocationChange/showModal/...`，并给 `createCameraContext().takePhoto` 和 `getFileSystemManager().readFile` 接上 `/camera` 提供的照片。
+1. `lib/miniapp.js` 加载 `../app/app-service.js` 和 `../app/app-wxss.js`，捕获 `App`/`Page`/`Component`，维护页面栈、组件实例、事件和页面渲染树。
+2. `lib/phone.js` 持有设备状态和 `wx` 运行时；`POST /token` 用 token 调 `GetStudentInfoByToken` 拿 `snCode`、学校信息，写入模拟存储并打开发首页。
+3. `POST /location` 更新 GPS 状态，并派发给已注册的定位回调；跑步期间 shell 每秒把当前 GPS 状态补推给页面，避免定位超时。传感器同理，跑步期间每秒补发带轻微噪声的数据。
+4. `lib/wx.js` 模拟小程序侧的微信 API，具体清单和状态见 [docs/shell.md](../docs/shell.md)。摄像头照片来自 `/camera`。
+5. `GET /route` 创建或重载跑步页并等待任务和路线就绪，返回任务、路线列表和当前选中的路线下标；`POST /run` 在此基础上调原页面的 `startRun`，`POST /run/stop` 调原页面的 `stopRun`。
+6. client 的“小程序”页签通过 `GET /view` 读取渲染树和 UI 状态，通过 `/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 回传操作。
 
-## 默认行为里做的两处适配
+## 默认行为里做的适配
 
 - **默认跳过客户端人脸检查**：原页面会打开摄像头拍照。默认把起跑人脸、随机中途人脸、终点人脸、手机打卡的入口绕过；服务端如果强制人脸，成绩仍可能被判定无效。`/camera` 和 `faceChecks: true` 可以把这条路径留给外部驱动。
-- **弹窗自动处理**：无人值守运行时，弹窗默认按“确认”处理，但 `重试提交`、`去打卡`、`去核验`、`去制证` 会按取消处理，避免循环重试或打开无法工作的摄像头。
+- **登录状态由 API 注入**：主流程不依赖登录页，`POST /token` 成功后自动打开首页。登录页未纳入复原范围。
+- **弹窗**：client 的“小程序”页签打开过以后，`showModal` 会等待界面响应；只通过 HTTP API 驱动、没有打开界面时，保持原来的无人值守处理（默认确认，`重试提交`、`去打卡`、`去核验`、`去制证` 按取消）。
 
 ## 已知限制
 
@@ -147,7 +153,8 @@ curl -X POST localhost:18081/logout
 - 传感器不会自动采样，只有调用 API 时才会产生事件；原始逻辑仍会创建 `motionAnalyzer` 并上传遥测摘要，但采样点为空。如果学校严格要求传感器特征，这次成绩可能不达标。
 - 设备信息默认是 `Xiaomi 14 / Android 14 / 微信 8.0.50`，UA 带有 `XWEB`、`MMWEBSDK`、`MMWEBID` 字段，`MMWEBID` 默认随机生成；可通过 `POST /device` 修改，UA 和 `getSystemInfoSync` 会同步更新。
 - 不会自动 `wx.login` 刷新 token。token 过期会在 `POST /token` 阶段直接报错。
-- 不会渲染页面、不会播放音频。摄像头只提供照片文件，不做真实采集。
+- shell 不画界面，由 client 按渲染树显示；不会播放音频。摄像头只提供照片文件，不做真实采集。
+- 登录页、学号绑定和分包页面未纳入主流程；进入未加载的分包页面会导航失败。地图为简化显示，没有真实瓦片和手势。
 - 壳子直接调用 `stopRun`，绕过 UI 的“未达里程/结束确认”，但服务端仍会按自己的规则判定。
 - 离场保护默认保留；如果注入的坐标不是学校路线，可能触发离场暂停或终止，可用 `offsiteGuard: false` 关闭。
 - 服务默认只监听本机，没有鉴权；对外暴露前自行处理网络和访问控制。

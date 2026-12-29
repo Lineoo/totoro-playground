@@ -520,6 +520,30 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
 .sub-tab:hover { filter: none; color: var(--ink); }
 .sub-body { min-height: 96px; }
 
+.miniapp-stage {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 8px;
+  overflow-x: auto;
+}
+.miniapp-phone {
+  flex: 0 0 auto;
+  width: 410px;
+  height: 864px;
+  padding: 10px;
+  border-radius: 48px;
+  background: #14161a;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+}
+.miniapp-phone iframe {
+  display: block;
+  width: 390px;
+  height: 844px;
+  border: 0;
+  border-radius: 38px;
+  background: #fff;
+}
+
 @media (max-width: 860px) {
   .grid { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   .top { padding: 10px 12px; }

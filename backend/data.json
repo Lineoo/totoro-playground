@@ -11,6 +11,7 @@
     "paperId": "task-mock",
     "taskId": "task-mock",
     "name": "测试任务",
+    "paperName": "测试任务",
     "mileage": "3.20",
     "minTime": 10,
     "maxTime": 600,

@@ -1,10 +1,7 @@
 const fs = require('fs');
-const path = require('path');
 const { createWx, DEFAULT_BASE, clone } = require('./wx');
-const { createPage } = require('./page');
-const { Loader } = require('./loader');
+const { MiniApp, resolveRoute } = require('./miniapp');
 
-const APP_SERVICE = path.join(__dirname, '../../app/app-service.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GPS_PUSH_INTERVAL = 1000;
 const SENSOR_PUSH_INTERVAL = 1000;
@@ -171,6 +168,8 @@ class Phone {
       accelerometer: clone(this.accelerometer),
       gyroscope: clone(this.gyroscope),
     };
+    const platform = {};
+    this.platform = platform;
     this.runtime = createWx({
       storage: { hasReadLocationGuide: true, vibrate: true },
       baseUrl: this.baseUrl,
@@ -178,23 +177,52 @@ class Phone {
       logger: this.logger,
       verbose: this.verbose,
       modalDecider,
+      platform,
     });
 
     const phone = this;
     global.wx = this.runtime.wx;
-    global.getApp = () => ({
-      globalData: {
-        host: phone.baseUrl,
-        userInfo: phone.runtime.storage.get('userInfo'),
-      },
-    });
-    global.getCurrentPages = () => [];
-    global.Page = (cfg) => { global.__capturedPage = cfg; };
-    global.App = (cfg) => { global.__capturedApp = cfg; };
-    global.Component = () => {};
-    global.Behavior = () => {};
     global.getRegExp = (...args) => new RegExp(...args);
     global.getDate = (...args) => new Date(...args);
+
+    this.miniapp = new MiniApp(this);
+    platform.navigate = (method, url, opts) => {
+      if (method === 'navigateTo') return this.miniapp.navigateTo(url);
+      if (method === 'redirectTo') return this.miniapp.redirectTo(url);
+      if (method === 'switchTab') {
+        const from = this.miniapp.current ? this.miniapp.current.route : 'pages/index/index';
+        const { route, query } = resolveRoute(from, url);
+        return this.miniapp.switchTab(route, query);
+      }
+      if (method === 'reLaunch') return this.miniapp.reLaunch(url);
+      if (method === 'navigateBack') return this.miniapp.navigateBack(opts && opts.delta);
+      return null;
+    };
+    platform.showModal = (opts) => {
+      if (this.miniapp.interactive) return this.miniapp.openModal(opts);
+      const decision = modalDecider(opts || {});
+      return new Promise((resolve) => {
+        setImmediate(() => {
+          try { if (typeof opts.success === 'function') opts.success(decision); } catch (e) {}
+          try { if (typeof opts.complete === 'function') opts.complete(decision); } catch (e) {}
+          resolve(decision);
+        });
+      });
+    };
+    platform.showToast = (opts) => this.miniapp.showToast(opts);
+    platform.showLoading = (opts) => this.miniapp.showLoading(opts);
+    platform.hideLoading = () => this.miniapp.hideLoading();
+    platform.showTabBar = () => this.miniapp.showTabBar();
+    platform.hideTabBar = () => this.miniapp.hideTabBar();
+    platform.setNavigationBarTitle = (opts) => this.miniapp.setNavigationBarTitle(opts);
+    platform.setNavigationBarColor = (opts) => this.miniapp.setNavigationBarColor(opts);
+    platform.stopPullDownRefresh = () => {
+      if (this.miniapp.ui) this.miniapp.ui.pullRefreshing = false;
+      this.miniapp.revision++;
+    };
+    platform.pageScrollTo = () => {};
+    platform.createMapContext = (id) => this.miniapp.createMapContext(id);
+    platform.createSelectorQuery = () => this.miniapp.createSelectorQuery(this.miniapp.current);
 
     this.gpsTimer = setInterval(() => {
       this.syncRunning();
@@ -276,6 +304,8 @@ class Phone {
     storage.set('schoolBaseUrl', baseUrl);
     storage.set('schoolCodeBase', userInfo.schoolCode || '');
     storage.set('schoolNameBase', userInfo.schoolName || '');
+    this.miniapp.syncBaseUrl();
+    this.miniapp.launchHome();
     return this.snapshot();
   }
 
@@ -284,6 +314,7 @@ class Phone {
     if (this.running) throw error('正在跑步，不能退出登录', 409);
     const storage = this.runtime.storage;
     for (const key of ['token', 'userInfo', 'schoolBaseUrl', 'schoolCodeBase', 'schoolNameBase']) storage.delete(key);
+    this.miniapp.closeAll();
     this.page = null;
     return this.snapshot();
   }
@@ -390,22 +421,12 @@ class Phone {
   }
 
   async preparePage(runType) {
-    if (this.page) {
-      try { if (typeof this.page.onUnload === 'function') this.page.onUnload(); } catch (e) { this.logger.error('onUnload 异常:', e); }
-    }
     this.runtime.wx.offLocationChange();
     this.runtime.wx.offLocationChangeError();
     this.runtime.wx.offAccelerometerChange();
     this.runtime.wx.offGyroscopeChange();
-    global.__capturedPage = undefined;
-    new Loader(APP_SERVICE).require('pages/run/index.js');
-    if (!global.__capturedPage) throw error('没有捕获到 pages/run/index.js 的 Page 配置', 500);
-    const page = createPage(global.__capturedPage);
+    const page = this.miniapp.openRunPage(runType);
     this.page = page;
-
-    page.onLoad({ runType });
-    if (typeof page.onShow === 'function') page.onShow();
-    if (typeof page.onReady === 'function') page.onReady();
     return page;
   }
 
@@ -469,6 +490,9 @@ class Phone {
   }
 
   syncRunning() {
+    const runPage = this.miniapp && this.miniapp.tabPages && this.miniapp.tabPages.get('pages/run/index');
+    if (runPage && runPage !== this.page) this.page = runPage;
+    if (this.page && this.page.data && this.page.data.motion_status === 1) this.running = true;
     if (this.running && this.page && this.page._runHasFinished) this.running = false;
   }
 

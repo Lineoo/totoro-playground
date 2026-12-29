@@ -13,6 +13,7 @@ totoro-playground/
 - docs/
   - api.md          # 三个服务的 HTTP API
   - raw.md          # 页面、接口、风控逻辑说明
+  - shell.md        # 模拟环境覆盖
 - scripts/
   - extract.py      # 解包脚本
 - README.md

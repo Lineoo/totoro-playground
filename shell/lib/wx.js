@@ -67,6 +67,7 @@ function createAudioContext(kind) {
 
 function createWx(options) {
   const opt = options || {};
+  const platform = opt.platform || {};
   const storage = new Map(Object.entries(opt.storage || {}));
   const logger = opt.logger || console;
   const verbose = !!opt.verbose;
@@ -311,7 +312,8 @@ function createWx(options) {
       });
     },
 
-    createMapContext() {
+    createMapContext(id) {
+      if (typeof platform.createMapContext === 'function') return platform.createMapContext(id);
       return {
         moveToLocation(opts) { const o = opts || {}; if (typeof o.success === 'function') setImmediate(() => o.success({})); },
         includePoints() {}, getCenterLocation(opts) { const o = opts || {}; if (typeof o.success === 'function') setImmediate(() => o.success(state.location)); },
@@ -394,53 +396,169 @@ function createWx(options) {
     vibrateLong(opts) { record('device', '长振动', ''); callbackResult(opts || {}, {}); },
 
     showLoading(opts) {
-      record('prompt', '加载提示', (opts || {}).title || '');
-      debug('[loading]', (opts || {}).title || '');
+      const o = opts || {};
+      record('prompt', '加载提示', o.title || '');
+      debug('[loading]', o.title || '');
+      if (typeof platform.showLoading === 'function') platform.showLoading(o);
+      return callbackResult(o, {});
     },
-    hideLoading() {},
+    hideLoading(opts) {
+      if (typeof platform.hideLoading === 'function') platform.hideLoading(opts || {});
+      return callbackResult(opts || {}, {});
+    },
     showToast(opts) {
       const o = opts || {};
       record('prompt', '轻提示', o.title || '');
       debug('[toast]', o.title || '');
+      if (typeof platform.showToast === 'function') platform.showToast(o);
+      return callbackResult(o, {});
     },
     showModal(opts) {
       const o = opts || {};
       record('prompt', '弹窗提示', [o.title, o.content].filter(Boolean).join(' - ').replace(/\s+/g, ' '));
       log(`[modal] ${o.title || ''}${o.content ? ' - ' + String(o.content).replace(/\s+/g, ' ') : ''}`);
       state.lastModal = { title: o.title || '', content: o.content || '', confirmText: o.confirmText || '', cancelText: o.cancelText || '' };
+      if (typeof platform.showModal === 'function') return platform.showModal(o);
       const decision = typeof opt.modalDecider === 'function' ? opt.modalDecider(o) : { confirm: true, cancel: false };
       return callbackResult(o, decision);
     },
-    showTabBar(opts) { callbackResult(opts || {}, {}); },
-    hideTabBar(opts) { callbackResult(opts || {}, {}); },
+    showTabBar(opts) {
+      if (typeof platform.showTabBar === 'function') platform.showTabBar(opts || {});
+      return callbackResult(opts || {}, {});
+    },
+    hideTabBar(opts) {
+      if (typeof platform.hideTabBar === 'function') platform.hideTabBar(opts || {});
+      return callbackResult(opts || {}, {});
+    },
     navigateTo(opts) {
       const o = opts || {};
       state.lastRedirect = o.url;
       log(`[nav] navigateTo ${o.url || ''}`);
-      return callbackResult(o, {});
+      return navigate('navigateTo', o);
     },
     redirectTo(opts) {
       const o = opts || {};
       state.lastRedirect = o.url;
       log(`[nav] redirectTo ${o.url || ''}`);
-      return callbackResult(o, {});
+      return navigate('redirectTo', o);
     },
     switchTab(opts) {
       const o = opts || {};
       state.lastRedirect = o.url;
       log(`[nav] switchTab ${o.url || ''}`);
-      return callbackResult(o, {});
+      return navigate('switchTab', o);
     },
     reLaunch(opts) {
       const o = opts || {};
       state.lastRedirect = o.url;
       log(`[nav] reLaunch ${o.url || ''}`);
-      return callbackResult(o, {});
+      return navigate('reLaunch', o);
+    },
+    navigateBack(opts) {
+      const o = opts || {};
+      log(`[nav] navigateBack ${o.delta || 1}`);
+      return navigate('navigateBack', o);
     },
     showShareMenu() {},
-    setNavigationBarTitle() {},
-    setNavigationBarColor() {},
+    setNavigationBarTitle(opts) {
+      const o = opts || {};
+      if (typeof platform.setNavigationBarTitle === 'function') platform.setNavigationBarTitle(o);
+      return callbackResult(o, {});
+    },
+    setNavigationBarColor(opts) {
+      const o = opts || {};
+      if (typeof platform.setNavigationBarColor === 'function') platform.setNavigationBarColor(o);
+      return callbackResult(o, {});
+    },
+    stopPullDownRefresh(opts) {
+      if (typeof platform.stopPullDownRefresh === 'function') platform.stopPullDownRefresh(opts || {});
+      return callbackResult(opts || {}, {});
+    },
+    nextTick(cb) {
+      if (typeof cb === 'function') setImmediate(cb);
+    },
+    canIUse() { return true; },
+    getUpdateManager() {
+      const handlers = {};
+      return {
+        onCheckForUpdate(cb) { handlers.check = cb; if (typeof cb === 'function') setImmediate(() => cb({ hasUpdate: false })); },
+        onUpdateReady(cb) { handlers.ready = cb; },
+        onUpdateFailed(cb) { handlers.failed = cb; },
+        applyUpdate() {},
+      };
+    },
+    getUserProfile() {
+      return Promise.resolve({ userInfo: { nickName: '模拟用户', avatarUrl: '' }, errMsg: 'getUserProfile:ok' });
+    },
+    requestSubscribeMessage(opts) {
+      const o = opts || {};
+      const result = {};
+      for (const id of o.tmplIds || []) result[id] = 'accept';
+      return callbackResult(o, result);
+    },
+    clearStorage(opts) {
+      const o = opts || {};
+      storage.clear();
+      record('storage', '清空本地存储', '');
+      return callbackResult(o, {});
+    },
+    getStorageInfo(opts) {
+      const o = opts || {};
+      const info = { keys: Array.from(storage.keys()), currentSize: 0, limitSize: 10240 };
+      return callbackResult(o, info);
+    },
+    createSelectorQuery() {
+      if (typeof platform.createSelectorQuery === 'function') return platform.createSelectorQuery();
+      const q = {
+        in() { return q; }, select() { return q; }, selectAll() { return q; }, selectViewport() { return q; },
+        boundingClientRect(cb) { this._cb = cb; return q; }, scrollOffset(cb) { this._cb = cb; return q; },
+        fields(opts, cb) { this._cb = cb; return q; },
+        exec(cb) { if (typeof cb === 'function') setImmediate(() => cb(this._cb ? this._cb() : [])); return q; },
+      };
+      return q;
+    },
+    createAnimation() {
+      const a = { export() { return {}; } };
+      for (const m of ['opacity', 'scale', 'translate', 'rotate', 'width', 'height', 'top', 'left', 'right', 'bottom', 'backgroundColor', 'color']) {
+        a[m] = () => a;
+      }
+      a.step = () => a;
+      return a;
+    },
+    createCanvasContext() {
+      const ctx = {};
+      for (const m of ['fillRect', 'clearRect', 'beginPath', 'arc', 'fill', 'stroke', 'moveTo', 'lineTo', 'closePath', 'setFillStyle', 'setStrokeStyle', 'setLineWidth', 'draw', 'setFontSize', 'fillText', 'save', 'restore', 'translate', 'scale']) ctx[m] = () => {};
+      return ctx;
+    },
+    pageScrollTo(opts) {
+      if (typeof platform.pageScrollTo === 'function') platform.pageScrollTo(opts || {});
+      return callbackResult(opts || {}, {});
+    },
   };
+
+  function navigate(method, o) {
+    if (typeof platform.navigate !== 'function') return callbackResult(o, {});
+    const promise = new Promise((resolve, reject) => {
+      let value;
+      try {
+        value = platform.navigate(method, o.url || '', o);
+      } catch (e) {
+        value = Promise.reject(e);
+      }
+      Promise.resolve(value).then(() => {
+        try { if (typeof o.success === 'function') o.success({ errMsg: method + ':ok' }); } catch (e) {}
+        try { if (typeof o.complete === 'function') o.complete({ errMsg: method + ':ok' }); } catch (e) {}
+        resolve({ errMsg: method + ':ok' });
+      }, (e) => {
+        const err = { errMsg: method + ':fail ' + (e && e.message || e), message: e && e.message || String(e) };
+        try { if (typeof o.fail === 'function') o.fail(err); } catch (e2) {}
+        try { if (typeof o.complete === 'function') o.complete(err); } catch (e2) {}
+        reject(err);
+      });
+    });
+    promise.catch(() => {});
+    return promise;
+  }
 
   function emitLocation(loc) {
     state.location = Object.assign({ accuracy: 10 }, loc);

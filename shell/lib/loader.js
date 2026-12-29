@@ -59,6 +59,8 @@ class Loader {
     const self = this;
     const req = function (name) { return self.require(name, resolved); };
     const globals = require('./globals');
+    if (!global.__wxModuleStack) global.__wxModuleStack = [];
+    global.__wxModuleStack.push(resolved);
     try {
       self.fn(resolved)(
         req, mod, mod.exports,
@@ -69,6 +71,8 @@ class Loader {
     } catch (e) {
       this.cache.delete(resolved);
       throw new Error('evaluate ' + resolved + ': ' + (e && e.stack || e));
+    } finally {
+      global.__wxModuleStack.pop();
     }
     return mod.exports;
   }

@@ -1,0 +1,106 @@
+# 模拟环境：小程序 - 微信
+
+shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之间的交互；client 只按 shell 输出的渲染树绘制界面。这里记录“小程序 - 微信”侧的模拟范围，shell 自己的 HTTP API 见 [api.md](api.md)。
+
+当前主流程范围：
+
+- 首页 `pages/index/index`
+- 跑步 `pages/run/index`
+- 结算 `pages/run/statement`
+- 设置 `pages/setting/index`
+- 我的 `pages/me/index`
+
+登录页和分包页面未纳入主流程。
+
+状态说明：
+
+- **已实现**：行为基本可用
+- **部分**：正常流程能用，但接口或效果有省略
+- **桩**：调用成功或返回固定值，但没有真实效果
+- **未实现**：没有对应实现，或固定失败
+
+## 页面与组件运行时
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| App / Page / Component / Behavior 注册 | 已实现 | 读取 `app/app-service.js` 的原始模块，运行 `App.onLaunch`、页面生命周期和组件生命周期 |
+| 路由与页面栈 | 已实现 | `navigateTo`、`redirectTo`、`switchTab`、`reLaunch`、`navigateBack`、`getCurrentPages`、页面 query；`navigateTo` 到 tab 页按 `switchTab` 处理，比微信宽松 |
+| 页面配置 | 已实现 | `app-config.json` 和页面 JSON 里的 `usingComponents`、`window`、`navigationStyle` |
+| 组件系统 | 部分 | properties、data、observers（含 Vant `watch`）、behaviors、created/attached/ready/detached、methods、slots、`triggerEvent`、`selectComponent`、`selectAllComponents`；未实现 relations、externalClasses、pageLifetimes 等 |
+| WXML 模板 | 已实现 | 在 Node 主 realm 执行 `app/app-wxss.js` 里的 `$gwx`，按 `usingComponents` 递归展开组件和 slot；只加载根包模板，分包模板不加载 |
+| WXSS | 部分 | client 按当前页面和实际用到的组件调用 `__wxAppCode__[*.wxss]` 注入样式；没有组件级样式隔离，样式全部全局生效 |
+| 事件 | 部分 | client 回传 tap、input、change、confirm、touch*、focus、blur、transitionend，支持冒泡和 catch；scroll、longpress 等尚未接 |
+| 下拉刷新 | 部分 | `onPullDownRefresh`、`wx.stopPullDownRefresh` 已实现，可由 client 手势或 `POST /pull-refresh` 触发；`startPullDownRefresh` 未实现 |
+| tabbar / 导航栏 | 已实现 | 按 `app-config.json` 的 `tabBar` 绘制原生 tabbar（含 base64 图标），页面 `window` 配置控制导航栏；应用没有使用自定义 tabbar |
+| 登录态 | 已实现 | 通过 `POST /token` 注入 token 和 userInfo，页面正常读写 storage；登录页不在主流程内 |
+
+主流程实际用到的组件已经能展开运行：
+
+- Vant：`van-popup`、`van-picker`、`van-picker-column`、`van-overlay`、`van-transition`、`van-icon`、`van-loading`
+- 项目组件：`bubble-modal`
+- 原生组件：`view`、`text`、`image`、`button`、`input`、`textarea`、`switch`、`scroll-view`、`map`、`rich-text` 等，由 client 近似实现
+
+## wx API
+
+### 存储
+
+- **已实现**：`getStorageSync`、`setStorageSync`、`removeStorageSync`、`clearStorage`、`getStorageInfoSync`、`getStorage`、`setStorage`、`getStorageInfo`
+- 数据保存在 shell 进程内存里，不跨进程持久化。
+
+### 网络
+
+- **已实现**：`request`，走真实 HTTP，记录出站请求、返回值、超时，支持回调形式
+- `request` 未实现 `RequestTask.abort`、`onHeadersReceived`、Promise 返回形式
+- **未实现**：`login`（固定失败）、`uploadFile`、`downloadFile`、`connectSocket`
+
+### 导航与界面
+
+- **已实现**：`navigateTo`、`redirectTo`、`switchTab`、`reLaunch`、`navigateBack`、`setNavigationBarTitle`、`setNavigationBarColor`、`showTabBar`、`hideTabBar`、`showModal`、`showLoading`、`hideLoading`、`stopPullDownRefresh`
+- **部分**：`showModal` 不带 `editable` 输入框；`showToast` 只显示文字，不渲染 icon；`showLoading` 只控制标题和遮罩
+- **桩**：`showShareMenu`、`pageScrollTo`
+- **未实现**：`showActionSheet`、`startPullDownRefresh`、`onTabItemTap`
+
+### 系统与设备
+
+- **已实现**：`getSystemInfoSync`、`getSystemInfo`、`nextTick`、`canIUse`
+- **部分**：`getSetting` / `openSetting` 返回固定授权状态；`createSelectorQuery` 返回固定矩形；`setScreenBrightness` / `getScreenBrightness`、`setKeepScreenOn`、`vibrateShort` / `vibrateLong` 只记录或返回固定值
+- **桩**：`createAnimation`、`createCanvasContext`、`getUpdateManager`
+- **未实现**：设备方向、窗口尺寸变化、剪贴板等
+
+### 位置与传感器
+
+- **已实现**：`getLocation`、`onLocationChange`、`offLocationChange`、`onLocationChangeError`、`offLocationChangeError`、`startLocationUpdate`、`startLocationUpdateBackground`、`stopLocationUpdate`
+- **已实现**：加速度计和陀螺仪的 `start*`、`stop*`、`on*Change`、`off*Change`
+- 位置来自 shell 状态接口注入；跑步期间 shell 每秒补推一次当前位置和带噪声的传感器数据。
+- **未实现**：真实 GPS、`chooseLocation`、模糊定位
+
+### 摄像头、文件与音频
+
+- **部分**：`createCameraContext().takePhoto` 返回 `POST /camera` 提供的照片，不是真实相机
+- **部分**：`getFileSystemManager().readFile` 只支持读取上面提供的照片文件
+- **桩**：`createInnerAudioContext`、`getBackgroundAudioManager`、`setInnerAudioOption` 只维护对象状态，不播放音频、不触发真实的播放事件
+- **未实现**：`chooseImage`、`chooseMedia`、`previewImage`、`openDocument`、`uploadFile`、`downloadFile`、相册读写
+
+### 地图
+
+- **部分**：`createMapContext` 支持 `moveToLocation`、`includePoints`、`translateMarker`、`getCenterLocation`、`getRegion`、`getScale`，状态会带给 client
+- client 用 SVG 画轨迹、标记和圆圈，不是微信原生地图，没有瓦片和手势拖动
+
+### 授权与用户信息
+
+- **已实现**：`getUserProfile` 返回模拟用户信息；`requestSubscribeMessage` 固定返回 `accept`
+- **未实现**：`wx.login` 的真实登录换 token、手机号授权、订阅消息真实授权、绑定学号
+
+## 与 shell HTTP 的关系
+
+- `GET /view` 返回当前页面的渲染树、页面配置和原生 UI 状态。
+- `POST /event` 回传页面事件，`POST /modal` 回答弹窗，`POST /tabbar` 切换 tab，`POST /back` 返回，`POST /pull-refresh` 触发下拉刷新。
+- client 打开过“小程序”页签后，`showModal` 会等待界面响应；未打开时保持无人值守自动处理（默认确认，`重试提交`、`去打卡`、`去核验`、`去制证` 按取消）。
+
+## 未模拟
+
+- 登录页、学号绑定、短信验证码、微信授权登录
+- 分包页面：成绩、历史、申诉、早操、视频学习、制卡、制证、FAQ、其他运动等
+- 真实地图、摄像头、音频、视频、支付、蓝牙、语音
+- 通过 `app.js` 跨进程恢复离线成绩；`RunInfo-*` 只存在本次进程内存里
+- scroll、longpress 等页面事件，以及未列出的其他原生组件行为

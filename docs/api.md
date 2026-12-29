@@ -4,7 +4,7 @@
 
 shell 默认监听 `http://127.0.0.1:18081`。
 
-- 成功：`200`，写操作返回最新手机状态（同 `GET /state`）
+- 成功：`200`；`/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 返回最新 `/view` 快照，其余写操作返回最新手机状态（同 `GET /state`）
 - 失败：`{ "error": "..." }`，状态码 `400` 参数或状态错误、`404` 没有该接口、`409` 已经在跑步、`502` 上游请求失败
 
 ### GET `/state`
@@ -165,6 +165,95 @@ token 失效或学校后端不对会在这里报错。
 ```
 
 `lineDefaultIndex` 是当前选中的路线下标。未登录返回 `400`，正在跑步返回 `409`，没有可用路线或任务返回 `502`。
+
+### GET `/view`
+
+返回当前页面的渲染树、页面配置和原生 UI 状态，供 client 绘制。不触发页面逻辑，返回值已去掉函数、循环引用等无法序列化的成员。client 打开这个接口后，shell 的 `showModal` 会改为等待界面响应；只通过 HTTP API 驱动时保持无人值守弹窗处理。
+
+`/token` 成功后会打开发首页；`/route` 和 `/run` 会切到跑步页。未登录或没有页面时返回 `path: null`、`tree: null`。
+
+```json
+{
+  "path": "pages/run/index",
+  "page": {
+    "route": "pages/run/index",
+    "window": { "navigationStyle": "custom" },
+    "nav": { "title": "校园阳光跑", "frontColor": "#000000", "backgroundColor": "#fff" },
+    "canGoBack": false
+  },
+  "tree": {
+    "tag": "wx-page",
+    "children": [
+      { "tag": "wx-view", "attr": { "class": "container" }, "nid": 2, "children": ["..."] }
+    ]
+  },
+  "styles": ["pages/run/index", "miniprogram/miniprogram_npm/vantNew/popup/index"],
+  "ui": {
+    "modal": null,
+    "toast": null,
+    "loading": null,
+    "tabBar": { "visible": true, "selected": 1, "list": [] },
+    "pullRefreshing": false,
+    "mapViews": {}
+  },
+  "revision": 12,
+  "error": null,
+  "loginSkipped": false
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `tree` | 元素节点有 `tag`、`attr`、`nid`，组件节点还有 `comp: true`；文本是字符串。事件绑定不放进树，按 `nid` 存在 shell 内部 |
+| `styles` | 当前页面和用到的组件路径，client 用来调用 `__wxAppCode__[路径 + '.wxss']` 注入样式 |
+| `ui.modal` | 有待回答的原生弹窗，带 `id` 和 `title/content/showCancel/cancelText/confirmText` |
+| `ui.tabBar` | 原生 tabbar 状态和配置（图标是 base64） |
+| `ui.mapViews` | `createMapContext` 写入的地图视图状态 |
+| `revision` | 每次渲染或 UI 状态变化递增 |
+
+### POST `/event`
+
+回传页面事件。`path` 是从目标节点到祖先的 `nid` 列表，shell 按顺序处理冒泡，遇到 `catch` 停止。
+
+```json
+{ "type": "tap", "path": [27, 25, 24, 23, 2], "detail": {} }
+```
+
+返回最新的 `/view` 快照。支持 `tap`、`input`、`change`、`confirm`、`touchstart`、`touchmove`、`touchend`、`touchcancel`、`focus`、`blur`、`transitionend`；触摸事件可带 `touches` 和 `changedTouches`。
+
+### POST `/modal`
+
+回答当前弹窗。
+
+```json
+{ "id": 1, "confirm": true }
+```
+
+`id` 必须和 `ui.modal.id` 一致；`confirm` 为 `false` 表示取消。返回 `{ "ok": true, ...view }`，并触发 `showModal` 的 success/complete 回调或 Promise。
+
+### POST `/tabbar`
+
+切换 tab，`index` 是 `ui.tabBar.list` 里当前页面对应的下标。
+
+```json
+{ "index": 1 }
+```
+
+返回最新的 `/view` 快照。
+
+### POST `/back`
+
+返回上一页，可带 `delta`。
+
+```json
+{ "delta": 1 }
+```
+
+返回最新的 `/view` 快照。
+
+### POST `/pull-refresh`
+
+触发当前页的 `onPullDownRefresh`，并把 `ui.pullRefreshing` 置为 `true`，页面调用 `wx.stopPullDownRefresh` 后清零。返回最新的 `/view` 快照。
 
 ### POST `/accelerometer` `/gyroscope`
 
@@ -472,6 +561,16 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 ### GET `/` `/index.html` `/app.js` `/style.css`
 
 返回静态网页资源。
+
+### GET `/miniapp.html` `/miniapp.js` `/miniapp/template.js`
+
+原始小程序页面的渲染入口。`/miniapp.html` 在网页的“小程序”页签里用 iframe 加载，轮询 `GET /api/shell/view` 并按返回的渲染树绘制，把点击、输入、触摸、弹窗、tabbar、返回和下拉刷新回传给 shell。`/miniapp/template.js` 返回 `app/app-wxss.js`（首次读取后缓存），页面用其中注册的 WXSS 函数按需注入当前页面和组件的样式。
+
+页面栈、组件、事件和微信 API 都在 shell 运行；client 只负责显示。当前范围是首页、跑步、结算、设置、我的；登录页和分包页面未纳入，地图是简化的 SVG 路线。
+
+### GET `/icon/*` `/miniapp-assets/*`
+
+返回 `../app` 里的静态资源，供原始页面里的本地图片等引用。
 
 ### GET `/api/config`
 
