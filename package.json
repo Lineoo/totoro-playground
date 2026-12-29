@@ -1,0 +1,16 @@
+{
+  "name": "totoro-playground",
+  "version": "0.1.0",
+  "private": true,
+  "description": "一个简单的龙猫小游戏。",
+  "main": "index.js",
+  "bin": {
+    "totoro-playground": "index.js"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

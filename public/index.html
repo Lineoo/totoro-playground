@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#17382f">
+  <title>龙猫接水果</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <main class="game-shell" id="game-shell">
+    <canvas id="game" width="480" height="880" aria-label="龙猫接水果游戏画面"></canvas>
+
+    <header class="hud">
+      <div class="pill score-pill">
+        <span class="label">分数</span>
+        <strong id="score">0</strong>
+      </div>
+      <div class="pill lives-pill" aria-label="剩余机会">
+        <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.7 13.4C.2 9 3.4 3 8.3 3c1.6 0 3 .8 3.7 2 .7-1.2 2.1-2 3.7-2 4.9 0 8.1 6 3.6 10.4Z"/></svg>
+        <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.7 13.4C.2 9 3.4 3 8.3 3c1.6 0 3 .8 3.7 2 .7-1.2 2.1-2 3.7-2 4.9 0 8.1 6 3.6 10.4Z"/></svg>
+        <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.7 13.4C.2 9 3.4 3 8.3 3c1.6 0 3 .8 3.7 2 .7-1.2 2.1-2 3.7-2 4.9 0 8.1 6 3.6 10.4Z"/></svg>
+      </div>
+      <span class="hud-spacer"></span>
+      <div class="pill best-pill">
+        <span class="label">最高</span>
+        <strong id="best">0</strong>
+      </div>
+      <button class="icon-btn" id="mute-btn" type="button" aria-label="关闭声音" title="声音">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9h3l4-3.2v12.4L7 15H4Z" fill="currentColor"/>
+          <path class="sound-wave" d="M14.5 8.6a4.8 4.8 0 0 1 0 6.8M17.4 5.8a8.8 8.8 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path class="sound-off" d="m4.5 4.5 15 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="pause-btn" type="button" aria-label="暂停游戏" title="暂停" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="3.4" height="14" rx="1.2"/></svg>
+      </button>
+    </header>
+
+    <section class="screen" data-screen="start">
+      <div class="panel start-panel">
+        <p class="eyebrow">森林果园</p>
+        <h1>龙猫<span>接水果</span></h1>
+        <p class="lead">左右移动，接住从树梢掉下来的水果。</p>
+        <ul class="legend">
+          <li><i class="dot dot-fruit"></i>水果 <b>+1</b></li>
+          <li><i class="dot dot-gold"></i>金苹果 <b>+5</b></li>
+          <li><svg class="legend-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.7 13.4C.2 9 3.4 3 8.3 3c1.6 0 3 .8 3.7 2 .7-1.2 2.1-2 3.7-2 4.9 0 8.1 6 3.6 10.4Z"/></svg>漏接 3 次结束</li>
+        </ul>
+        <button class="primary" type="button" data-action="start">开始游戏<span aria-hidden="true">→</span></button>
+        <p class="hint"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> 移动，也可拖动或点击画面</p>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="over" hidden>
+      <div class="panel">
+        <p class="eyebrow">本轮结束</p>
+        <h2>这一局结束啦</h2>
+        <div class="final-score"><strong id="final-score">0</strong><span>分</span></div>
+        <div class="result-row">
+          <div><span>接住</span><strong id="final-caught">0</strong></div>
+          <div><span>最高</span><strong id="final-best">0</strong></div>
+        </div>
+        <p class="record" id="record-badge" hidden>新纪录</p>
+        <button class="primary" type="button" data-action="restart">再来一局<span aria-hidden="true">→</span></button>
+        <p class="hint">按 <kbd>Enter</kbd> 或 <kbd>空格</kbd> 重新开始</p>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="pause" hidden>
+      <div class="panel">
+        <p class="eyebrow">暂停</p>
+        <h2>休息一下</h2>
+        <p class="lead">水果们也会等你回来。</p>
+        <button class="primary" type="button" data-action="resume">继续游戏</button>
+        <button class="text-btn" type="button" data-action="restart">重新开始</button>
+        <p class="hint">按 <kbd>P</kbd> 或 <kbd>Esc</kbd> 继续</p>
+      </div>
+    </section>
+
+    <div class="sr-only" id="live" aria-live="polite"></div>
+    <noscript><p class="noscript">需要启用 JavaScript 才能玩这个游戏。</p></noscript>
+  </main>
+</body>
+</html>
