@@ -738,12 +738,11 @@ function updateControls() {
   $('loginBtn').disabled = !shellConnected;
   $('logoutBtn').hidden = !loggedIn;
   $('logoutBtn').disabled = !shellConnected || inRun || runStopping;
-  for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo', 'randomTokenBtn']) $(id).disabled = loggedIn;
+  for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo']) $(id).disabled = loggedIn;
   $('grabTokenBtn').disabled = loggedIn || grabBusy || !shellConnected;
   const simBtn = $('simLoginBtn');
   if (simBtn) {
     const startable = (s) => !!s && (s.running || s.local);
-    simBtn.hidden = loggedIn;
     simBtn.disabled = loggedIn || !config.backend || !startable(shellSvc) || !startable(backendSvc);
   }
   const joyEl = $('joystick');
@@ -1242,17 +1241,6 @@ $('autoRefresh').addEventListener('change', () => {
 
 $('refreshBtn').addEventListener('click', () => load(true));
 
-function fillRandomToken() {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  $('token').value = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-$('randomTokenBtn').addEventListener('click', () => {
-  fillRandomToken();
-  notice('已生成随机 token', 'ok');
-});
-
 const GRAB_HINTS = {
   NO_PROCESS: '未找到微信小程序进程：请先打开微信并进入「龙猫体育锻炼」小程序，保持窗口开着，再试一次',
   NO_PERMISSION: '读取微信进程内存被拒绝。请在终端临时执行 sudo sysctl kernel.yama.ptrace_scope=0 后重试，完成后改回 1',
@@ -1261,7 +1249,7 @@ const GRAB_HINTS = {
   UNSUPPORTED: '当前平台不支持内存扫描（仅 Linux），请手动粘贴 token',
 };
 
-async function grabToken() {
+$('grabTokenBtn').addEventListener('click', async () => {
   if (grabBusy || !shellConnected) return;
   grabBusy = true;
   const btn = $('grabTokenBtn');
@@ -1299,9 +1287,7 @@ async function grabToken() {
     btn.textContent = label;
     updateControls();
   }
-}
-
-$('grabTokenBtn').addEventListener('click', grabToken);
+});
 
 $('simLoginBtn').addEventListener('click', async () => {
   const btn = $('simLoginBtn');
@@ -1314,7 +1300,9 @@ $('simLoginBtn').addEventListener('click', async () => {
     if (!shellSvc.running) await api('/api/services/shell/start', { method: 'POST' });
     await load(true);
     $('baseUrl').value = config.backend;
-    fillRandomToken();
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    $('token').value = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     const details = document.querySelector('#page-home details.more');
     if (details) details.open = true;
     notice('已填入仿真后端地址和随机 token，请点击“登录”', 'ok');
