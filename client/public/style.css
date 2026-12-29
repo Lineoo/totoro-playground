@@ -394,6 +394,11 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
 .saved-phone .kv { grid-template-columns: 64px minmax(0, 1fr); gap: 4px 8px; font-size: 12px; }
 .saved-phone code { display: block; }
 .ua-config label { margin-bottom: 8px; }
+.ua-guide { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; text-align: left; }
+.ua-qr { flex: none; width: 112px; height: 112px; padding: 7px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.ua-qr svg { display: block; width: 100%; height: 100%; }
+.ua-guide-text { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.ua-guide-text code { white-space: nowrap; }
 .placeholder-note {
   margin-top: 14px;
   padding: 26px 12px;

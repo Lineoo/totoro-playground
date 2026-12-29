@@ -266,6 +266,8 @@ function renderSavedPhone() {
         <dt>GPS 定位</dt><dd><code>${esc(location || '未保存')}</code></dd>
       </dl>`;
   }
+  const guide = $('uaGuide');
+  if (guide) guide.hidden = !!savedPhone;
   if (html === savedPhoneHtml) return;
   savedPhoneHtml = html;
   box.innerHTML = html;
