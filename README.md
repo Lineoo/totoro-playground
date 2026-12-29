@@ -4,7 +4,7 @@
 
 | | | |
 | :---: | :---: | :---: |
-| <img src="public/screenshots/start.png" width="240" alt="开始界面"> | <img src="public/screenshots/playing.png" width="240" alt="游玩中"> | <img src="public/screenshots/game-over.png" width="240" alt="结算界面"> |
+| <img src="screenshots/start.png" width="240" alt="开始界面"> | <img src="screenshots/playing.png" width="240" alt="游玩中"> | <img src="screenshots/game-over.png" width="240" alt="结算界面"> |
 
 ## 玩法
 
