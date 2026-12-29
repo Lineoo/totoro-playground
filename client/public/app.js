@@ -1,5 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' };
+const PHONE_KEY = 'totoro-playground.phone';
+const DEVICE_KEYS = ['brand', 'model', 'system', 'buildId', 'xweb', 'mmwebSdk', 'mmwebId', 'netType'];
+const LOCATION_KEYS = ['latitude', 'longitude', 'accuracy', 'speed', 'altitude'];
 
 let lastState = '';
 let lastEvents = '';
@@ -50,6 +53,9 @@ const noticeKeys = new Set();
 let noticeBaseline = Date.now();
 const sensorHistory = { accelerometer: [], gyroscope: [] };
 let lastSensorSampleAt = 0;
+let savedPhone = null;
+let savedPhoneHtml = '';
+let startBusy = false;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mono = (v) => `<code>${esc(v)}</code>`;
@@ -139,6 +145,97 @@ function fmtTime(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return String(ts);
   return d.toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+function normalizeDevice(value) {
+  const out = {};
+  if (!value || typeof value !== 'object') return out;
+  for (const key of DEVICE_KEYS) {
+    const text = typeof value[key] === 'string' ? value[key].trim() : '';
+    if (text) out[key] = text;
+  }
+  return out;
+}
+
+function normalizeLocation(value) {
+  if (!value || typeof value !== 'object') return null;
+  const latitude = Number(value.latitude);
+  const longitude = Number(value.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  const out = { latitude, longitude };
+  for (const [key, fallback] of [['accuracy', 10], ['speed', 0], ['altitude', 0]]) {
+    const n = Number(value[key]);
+    out[key] = Number.isFinite(n) ? n : fallback;
+  }
+  return out;
+}
+
+function readSavedPhone() {
+  let raw = '';
+  try { raw = localStorage.getItem(PHONE_KEY) || ''; } catch (e) { return null; }
+  if (!raw) return null;
+  let data;
+  try { data = JSON.parse(raw); } catch (e) { return null; }
+  if (!data || data.v !== 1) return null;
+  const device = normalizeDevice(data.device);
+  const location = normalizeLocation(data.location);
+  if (!Object.keys(device).length && !location) return null;
+  const savedAt = Number(data.savedAt);
+  return { v: 1, savedAt: Number.isFinite(savedAt) && savedAt > 0 ? savedAt : 0, device, location };
+}
+
+function savePhonePart(kind, value) {
+  const current = savedPhone || { device: {}, location: null };
+  const next = {
+    v: 1,
+    savedAt: Date.now(),
+    device: kind === 'device' ? normalizeDevice(value) : (current.device || {}),
+    location: kind === 'location' ? normalizeLocation(value) : (current.location || null),
+  };
+  if (kind === 'device' && !Object.keys(next.device).length) return;
+  if (kind === 'location' && !next.location) return;
+  try {
+    localStorage.setItem(PHONE_KEY, JSON.stringify(next));
+  } catch (e) {
+    notice('浏览器存储不可用，无法保存手机状态', 'err');
+    return;
+  }
+  savedPhone = next;
+  updateStartStep();
+}
+
+function renderSavedPhone() {
+  const box = $('savedPhone');
+  if (!box) return;
+  const running = !!(shellSvc && shellSvc.running);
+  let html;
+  if (!savedPhone) {
+    html = '<p class="saved-empty">浏览器里还没有保存的设备特征和定位。成功应用设备或定位后会自动保存。</p>';
+  } else {
+    const device = DEVICE_KEYS
+      .filter((key) => savedPhone.device && savedPhone.device[key] !== undefined)
+      .map((key) => key + '=' + savedPhone.device[key])
+      .join(' ');
+    const location = savedPhone.location
+      ? LOCATION_KEYS.map((key) => key + '=' + savedPhone.location[key]).join(' ')
+      : '';
+    const hint = startBusy
+      ? '正在启动 Shell 并注入保存的内容...'
+      : running
+        ? 'Shell 正在运行。停止后重新启动才会注入保存的内容。'
+        : '点击“启动并恢复”后会注入以上内容；“从空设备启动”不会注入。';
+    const savedAt = savedPhone.savedAt ? `<span class="muted">保存于 ${esc(fmtTime(savedPhone.savedAt))}</span>` : '';
+    html = `<div class="saved-head"><strong>浏览器中保存的手机状态</strong>${savedAt}</div>
+      <dl class="kv">
+        <dt>设备特征</dt><dd><code>${esc(device || '未保存')}</code></dd>
+        <dt>GPS 定位</dt><dd><code>${esc(location || '未保存')}</code></dd>
+      </dl>
+      <div class="saved-foot"><span class="muted">${esc(hint)}</span><button class="ghost" type="button" data-clear-phone>清除</button></div>`;
+  }
+  if (html === savedPhoneHtml) return;
+  savedPhoneHtml = html;
+  box.innerHTML = html;
 }
 
 function downloadJson(filename, data) {
@@ -840,15 +937,15 @@ function updateControls() {
   $('autoStartBtn').disabled = !runActive || autoOn;
   $('autoStopBtn').disabled = !autoOn;
   $('loginBtn').hidden = loggedIn;
-  $('loginBtn').disabled = !shellConnected;
+  $('loginBtn').disabled = !shellConnected || startBusy;
   $('logoutBtn').hidden = !loggedIn;
   $('logoutBtn').disabled = !shellConnected || inRun || runStopping;
   for (const id of ['token', 'baseUrl', 'schoolCode', 'userInfo']) $(id).disabled = loggedIn;
-  $('grabTokenBtn').disabled = loggedIn || grabBusy || !shellConnected;
+  $('grabTokenBtn').disabled = loggedIn || grabBusy || !shellConnected || startBusy;
   const simBtn = $('simLoginBtn');
   if (simBtn) {
     const startable = (s) => !!s && (s.running || s.local);
-    simBtn.disabled = loggedIn || !config.backend || !startable(shellSvc) || !startable(backendSvc);
+    simBtn.disabled = loggedIn || startBusy || !config.backend || !startable(shellSvc) || !startable(backendSvc);
   }
   const joyEl = $('joystick');
   if (joyEl) joyEl.classList.toggle('disabled', !inRun || autoOn);
@@ -861,23 +958,91 @@ function updateControls() {
 
 function updateStartStep() {
   const btn = $('stepShellBtn');
+  const empty = $('stepShellEmptyBtn');
+  const stop = $('stepShellStopBtn');
+  renderSavedPhone();
   const s = shellSvc;
   if (!s) {
     btn.textContent = '启动';
     btn.disabled = true;
+    empty.hidden = true;
+    stop.hidden = true;
     $('stepShellState').innerHTML = '<span class="muted">读取中...</span>';
     return;
   }
   const running = s.running;
-  btn.textContent = running ? '停止' : '启动';
-  btn.dataset.op = running ? 'stop' : 'start';
-  if (running) delete btn.dataset.gotoStep;
-  else btn.dataset.gotoStep = '1';
-  btn.disabled = running ? !s.owned : !s.local;
+  if (running) {
+    btn.textContent = startBusy ? '启动中...' : '继续';
+    btn.disabled = startBusy;
+    empty.hidden = true;
+    stop.hidden = false;
+    stop.disabled = startBusy || !s.owned;
+  } else {
+    btn.textContent = startBusy ? '启动中...' : (savedPhone ? '启动并恢复' : '启动');
+    btn.disabled = startBusy || !s.local;
+    empty.hidden = !savedPhone || startBusy;
+    empty.disabled = startBusy || !s.local;
+    stop.hidden = true;
+  }
   const state = running
     ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
     : badge('未运行', 'muted');
   $('stepShellState').innerHTML = state + (s.pid ? ' <span class="muted">PID ' + esc(s.pid) + '</span>' : '') + ' ' + mono(s.url);
+}
+
+async function applySavedPhone() {
+  const restored = [];
+  if (savedPhone && Object.keys(savedPhone.device || {}).length) {
+    const result = await api('/api/shell/device', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(savedPhone.device),
+    });
+    renderState(result);
+    restored.push('设备特征');
+  }
+  if (savedPhone && savedPhone.location) {
+    const result = await api('/api/shell/location', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(savedPhone.location),
+    });
+    renderState(result);
+    restored.push('定位');
+  }
+  return restored;
+}
+
+async function startShell(restore) {
+  if (startBusy || !shellSvc) return;
+  startBusy = true;
+  updateStartStep();
+  updateControls();
+  try {
+    if (!shellSvc.running) {
+      await api('/api/services/shell/start', { method: 'POST' });
+    }
+    let restored = [];
+    if (restore && savedPhone) {
+      try {
+        restored = await applySavedPhone();
+      } catch (e) {
+        throw new Error('Shell 已启动，但恢复失败：' + e.message);
+      }
+    }
+    await load(true);
+    if (restored.length) notice('已恢复' + restored.join('和'), 'ok');
+    else notice(savedPhone && !restore ? 'Shell 已以空设备启动' : 'Shell 已启动', 'ok');
+    showStep(1);
+  } catch (e) {
+    notice(e.message, 'err');
+    await refreshServices().catch(() => {});
+    await load(true).catch(() => {});
+  } finally {
+    startBusy = false;
+    updateStartStep();
+    updateControls();
+  }
 }
 
 function updateMapInfo() {
@@ -1040,6 +1205,7 @@ async function setLocationFromMap(latitude, longitude) {
       body: JSON.stringify({ latitude, longitude }),
     });
     renderState(result);
+    savePhonePart('location', result.location);
     notice(`已设置地图位置 ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, 'ok');
     await load(true);
     await refreshRoute(false);
@@ -1539,6 +1705,8 @@ document.addEventListener('click', async (event) => {
       body: spec.body !== undefined ? JSON.stringify(spec.body) : undefined,
     });
     renderState(result);
+    if (spec.path === '/device') savePhonePart('device', result.device);
+    else if (spec.path === '/location') savePhonePart('location', result.location);
     notice(spec.done, 'ok');
     if (spec.step !== undefined) showStep(spec.step);
     else if (btn.dataset.gotoStep !== undefined) showStep(Number(btn.dataset.gotoStep));
@@ -1574,6 +1742,33 @@ document.addEventListener('click', async (event) => {
     btn.disabled = false;
     updateStartStep();
   }
+});
+
+$('stepShellBtn').addEventListener('click', () => {
+  if (shellSvc && shellSvc.running) {
+    showStep(1);
+    return;
+  }
+  startShell(!!savedPhone);
+});
+
+$('stepShellEmptyBtn').addEventListener('click', () => startShell(false));
+
+$('savedPhone').addEventListener('click', (event) => {
+  if (!event.target.closest('[data-clear-phone]') || !savedPhone) return;
+  if (!confirm('清除浏览器里保存的设备特征和定位？')) return;
+  try { localStorage.removeItem(PHONE_KEY); } catch (e) {}
+  savedPhone = null;
+  savedPhoneHtml = '';
+  updateStartStep();
+  notice('已清除保存的手机状态', 'ok');
+});
+
+window.addEventListener('storage', (event) => {
+  if (event.key !== PHONE_KEY && event.key !== null) return;
+  savedPhone = readSavedPhone();
+  savedPhoneHtml = '';
+  updateStartStep();
 });
 
 $('cameraFile').addEventListener('change', () => {
@@ -1865,6 +2060,7 @@ setInterval(idleNoiseTick, 1000);
 setInterval(renderNotices, 500);
 
 async function init() {
+  savedPhone = readSavedPhone();
   try {
     config = await api('/api/config');
     $('baseUrl').placeholder = '可选，覆盖 shell 当前后端';

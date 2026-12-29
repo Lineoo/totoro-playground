@@ -55,9 +55,14 @@
   <section class="step" data-step="0">
     <div class="center-card">
       <h2>启动 Shell</h2>
-      <p class="hint">启动环境模拟服务后再继续登录。</p>
+      <p class="hint">启动环境模拟服务后再继续登录。浏览器里保存的设备特征和定位可以在启动时注入。</p>
       <div id="stepShellState" class="login-state"><span class="muted">读取中...</span></div>
-      <button id="stepShellBtn" class="wide" data-op="start" data-service="shell" data-goto-step="1" disabled>启动</button>
+      <div id="savedPhone" class="saved-phone"></div>
+      <div class="buttons center">
+        <button id="stepShellBtn" class="wide" disabled>启动</button>
+        <button id="stepShellEmptyBtn" class="ghost" hidden>从空设备启动</button>
+        <button id="stepShellStopBtn" class="ghost" data-op="stop" data-service="shell" hidden>停止 Shell</button>
+      </div>
     </div>
   </section>
 

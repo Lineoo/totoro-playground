@@ -379,6 +379,21 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
   font-size: 12px;
   text-align: left;
 }
+.saved-phone {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #faf7f0;
+  text-align: left;
+  font-size: 12px;
+}
+.saved-empty { margin: 0; color: var(--muted); }
+.saved-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin-bottom: 8px; }
+.saved-phone .kv { grid-template-columns: 64px minmax(0, 1fr); gap: 4px 8px; font-size: 12px; }
+.saved-phone code { display: block; }
+.saved-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 8px; line-height: 1.45; }
+.saved-foot button { flex: none; }
 .placeholder-note {
   margin-top: 14px;
   padding: 26px 12px;
