@@ -19,10 +19,11 @@ let runActive = false;
 let runPaused = false;
 let runStopping = false;
 let shellState = null;
-let auto = null;
-let autoMessage = '';
-let autoRoutePromise = null;
-const AUTO_TICK_MS = 50;
+let autoConfigTimer = null;
+const entropySticks = {
+  offset: { x: 0, y: 0, active: false, timer: null, el: null, knob: null },
+  warp: { x: 0, y: 0, active: false, timer: null, el: null, knob: null },
+};
 let webConnected = true;
 let shellConnected = false;
 let loggedIn = false;
@@ -32,6 +33,7 @@ let mapView = null;
 let mapMarker = null;
 let mapLoc = null;
 let routeLayer = null;
+let autoTrailLayer = null;
 let routeLoading = false;
 let routeQueued = false;
 let routeData = null;
@@ -124,6 +126,10 @@ function renderStatus() {
     items.push([loggedIn ? 'ok' : 'bad', loggedIn ? '已登录' : '未登录']);
     if (runActive) items.push(['warn', '跑步中']);
     else if (runPaused) items.push(['warn', '跑步暂停']);
+    if (autorunRunning()) items.push(['ok', '自动跑']);
+    const signals = shellState && shellState.signals;
+    if (signals && !signals.gps) items.push(['warn', 'GPS 关闭']);
+    if (signals && !signals.sensors) items.push(['warn', '传感器关闭']);
   }
   $('statuses').innerHTML = items.map(([kind, text]) => `<span class="status-pill ${kind}">${esc(text)}</span>`).join('');
 }
@@ -320,7 +326,6 @@ function renderState(state) {
   runPaused = !!(state.run && state.run.paused);
   runStopping = !!(state.run && state.run.stopping);
   shellState = state;
-  if (auto && !runActive && !runPaused) stopAuto('跑步已结束');
   const inRun = runActive || runPaused || runStopping;
   if (inRun && !mpRunActive) beginMpRun();
   else if (!inRun && mpRunActive) mpRunActive = false;
@@ -365,7 +370,16 @@ function renderState(state) {
       const el = $(id);
       if (el && document.activeElement !== el && autoPush[key] !== undefined) el.value = autoPush[key];
     }
+    const signals = state.signals || {};
+    for (const [key, id] of [
+      ['gps', 'muteGps'],
+      ['sensors', 'muteSensors'],
+    ]) {
+      const el = $(id);
+      if (el && document.activeElement !== el && signals[key] !== undefined) el.checked = !signals[key];
+    }
     setMapLocation(state.location || {});
+    renderAutoTrail(state.autorun);
   }
   sampleSensors(state);
   updateControls();
@@ -811,7 +825,6 @@ async function runAction(action) {
   }
   if (action === 'stopRun') {
     if (!confirm('结束跑步并提交成绩？')) return null;
-    stopAuto('结束跑步');
     return { path: '/run/stop', done: '已结束并提交' };
   }
   if (action === 'logout') return { path: '/logout', done: '已退出登录' };
@@ -820,11 +833,12 @@ async function runAction(action) {
 
 function updateControls() {
   const inRun = runActive || runPaused;
+  const autoOn = autorunRunning();
   $('startRunBtn').textContent = inRun ? '继续跑步' : '开始跑步';
   $('startRunBtn').disabled = !shellConnected || !loggedIn;
   $('runStopBtn').disabled = !inRun || runStopping;
-  $('autoStartBtn').disabled = !runActive || !!auto;
-  $('autoStopBtn').disabled = !auto;
+  $('autoStartBtn').disabled = !runActive || autoOn;
+  $('autoStopBtn').disabled = !autoOn;
   $('loginBtn').hidden = loggedIn;
   $('loginBtn').disabled = !shellConnected;
   $('logoutBtn').hidden = !loggedIn;
@@ -837,10 +851,11 @@ function updateControls() {
     simBtn.disabled = loggedIn || !config.backend || !startable(shellSvc) || !startable(backendSvc);
   }
   const joyEl = $('joystick');
-  if (joyEl) joyEl.classList.toggle('disabled', !inRun || !!auto);
+  if (joyEl) joyEl.classList.toggle('disabled', !inRun || autoOn);
   if (!inRun && joy.active) stopJoystick();
-  else if (auto && joy.active) stopJoystick();
+  else if (autoOn && joy.active) stopJoystick();
   else if (!joy.active) updateJoystickInfo();
+  if (!autoOn) releaseEntropySticks();
   renderStatus();
 }
 
@@ -867,7 +882,7 @@ function updateStartStep() {
 
 function updateMapInfo() {
   $('mapInfo').textContent = mapLoc && mapView
-    ? `定位 ${mapLoc.lat.toFixed(6)}, ${mapLoc.lng.toFixed(6)} · 缩放 ${mapView.getZoom()}`
+    ? `定位 ${mapLoc.lat.toFixed(6)}, ${mapLoc.lng.toFixed(6)} · 缩放 ${mapView.getZoom()} · 橙=轨迹 蓝虚=前路`
     : '定位: --';
 }
 
@@ -947,6 +962,23 @@ function renderRoute(data, fit) {
   }
 }
 
+function renderAutoTrail(autorun) {
+  if (!mapView) return;
+  if (!autoTrailLayer) autoTrailLayer = L.layerGroup().addTo(mapView);
+  autoTrailLayer.clearLayers();
+  const path = autorun && Array.isArray(autorun.path) ? autorun.path : [];
+  const preview = autorun && Array.isArray(autorun.preview) ? autorun.preview : [];
+  if (path.length >= 2) {
+    L.polyline(path, { color: '#e67e22', weight: 4, opacity: 0.9 }).addTo(autoTrailLayer);
+  }
+  if (path.length) {
+    L.circleMarker(path[0], { radius: 4, color: '#e67e22', weight: 2, fillOpacity: 0.6 }).addTo(autoTrailLayer);
+  }
+  if (preview.length >= 2) {
+    L.polyline(preview, { color: '#2b7bba', weight: 3, opacity: 0.85, dashArray: '7 7' }).addTo(autoTrailLayer);
+  }
+}
+
 function renderRouteInfo(data, error) {
   const info = $('routeInfo');
   const select = $('routeSelect');
@@ -972,7 +1004,7 @@ function renderRouteInfo(data, error) {
 }
 
 async function refreshRoute(fit) {
-  if (tab !== 'home' || step !== 2) return;
+  if (tab !== 'home' || (step !== 2 && step !== 3)) return;
   if (!shellConnected || !loggedIn) {
     routeData = null;
     renderRoute(null);
@@ -1116,7 +1148,7 @@ async function joyTick() {
 function startJoystick(event) {
   if (event.button !== undefined && event.button !== 0) return;
   if (!runActive && !runPaused) { notice('先开始跑步，再使用摇杆', 'err'); return; }
-  if (auto) { notice('自动跟随运行中，先停止自动再使用摇杆', 'err'); return; }
+  if (autorunRunning()) { notice('自动跟随运行中，先停止自动再使用摇杆', 'err'); return; }
   if (!shellConnected) { notice('Shell 未连接', 'err'); return; }
   event.preventDefault();
   const el = $('joystick');
@@ -1130,7 +1162,7 @@ function startJoystick(event) {
 }
 
 async function idleNoiseTick() {
-  if (idleNoiseBusy || joy.active || auto) return;
+  if (idleNoiseBusy || joy.active || autorunRunning()) return;
   if (!(runActive || runPaused) || !shellConnected || !mapLoc) return;
   idleNoiseBusy = true;
   try {
@@ -1213,55 +1245,16 @@ function currentAutoRoute() {
   return null;
 }
 
-async function loadAutoRoute() {
-  if (currentAutoRoute()) {
-    updateAutoUi();
-    return currentAutoRoute();
-  }
-  if (autoRoutePromise) return autoRoutePromise;
-  autoRoutePromise = (async () => {
-    const runType = shellState && shellState.run ? shellState.run.runType : 0;
-    routeData = await api('/api/shell/route?runType=' + encodeURIComponent(runType));
-    if (mapView) renderRoute(routeData, false);
-    updateAutoUi();
-    return currentAutoRoute();
-  })();
-  try {
-    return await autoRoutePromise;
-  } finally {
-    autoRoutePromise = null;
-  }
+function autorunState() {
+  return (shellState && shellState.autorun) || null;
 }
 
-function applyAutoSettings() {
-  if (!auto) return;
-  const pace = readAutoPace();
-  if (pace !== null) auto.session.setPace(pace);
-  const jitter = readAutoJitter();
-  if (jitter !== null) auto.session.setJitter(jitter);
-  const deviation = readAutoDeviation();
-  if (deviation !== null) auto.session.setDeviation(deviation);
-  const stops = readAutoStops();
-  if (stops) auto.session.setStops(stops.every, stops.duration);
-  auto.session.setLoop($('autoLoop').checked);
-  updateAutoUi();
+function autorunRunning() {
+  const ar = autorunState();
+  return !!(ar && ar.running);
 }
 
-async function startAuto() {
-  if (auto) return;
-  if (!runActive || !shellState) throw new Error('请先开始跑步');
-  if (!window.AutoRun) throw new Error('自动跟随模块未加载');
-  let route = currentAutoRoute();
-  if (!route) {
-    try {
-      route = await loadAutoRoute();
-    } catch (e) {
-      throw new Error('获取当前路线失败: ' + e.message);
-    }
-  }
-  if (!route) throw new Error('当前没有可跟随的路线，请先在“设置”中选择阳光跑任务和路线');
-  if (auto) return;
-  if (!runActive || !shellState) throw new Error('跑步已结束');
+function readAutoConfig() {
   const paceSec = readAutoPace();
   if (paceSec === null) throw new Error('配速需在 2\'00" 到 20\'00" 之间');
   const jitter = readAutoJitter();
@@ -1270,171 +1263,188 @@ async function startAuto() {
   if (deviation === null) throw new Error('偏离幅度必须是数字');
   const stops = readAutoStops();
   if (!stops) throw new Error('停顿参数必须是数字');
-  const location = shellState.location || {};
-  if (!Number.isFinite(location.latitude) || !Number.isFinite(location.longitude) || (location.latitude === 0 && location.longitude === 0)) {
-    throw new Error('当前没有可用定位');
-  }
-  let session;
-  try {
-    session = new window.AutoRun.Session({
-      points: route.points,
-      latitude: location.latitude,
-      longitude: location.longitude,
-      paceSec,
-      jitter,
-      deviation,
-      stopEvery: stops.every,
-      stopDuration: stops.duration,
-      loop: $('autoLoop').checked,
-    });
-  } catch (e) {
-    throw new Error('路线无效: ' + e.message);
-  }
-  auto = {
-    session,
-    routeName: route.name || route.id || '',
-    timer: setInterval(autoTick, AUTO_TICK_MS),
-    lastAt: Date.now(),
-    gpsAt: 0,
-    uiAt: 0,
-    sensorBusy: false,
-    gpsBusy: false,
+  return {
+    paceSec,
+    jitter,
+    deviation,
+    stopEvery: stops.every,
+    stopDuration: stops.duration,
+    loop: $('autoLoop').checked,
   };
-  autoMessage = '';
-  updateControls();
-  updateAutoUi();
-  notice('自动跟随已开始', 'ok');
-  autoTick();
 }
 
-function stopAuto(message) {
-  if (!auto) {
-    if (message) {
-      autoMessage = message;
-      updateAutoUi();
+function isEditingAutoConfig() {
+  const active = document.activeElement && document.activeElement.id;
+  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoDeviation', 'autoStopEvery', 'autoStopDuration'].includes(active);
+}
+
+function syncAutoConfig() {
+  const ar = autorunState();
+  if (!ar || !ar.config || isEditingAutoConfig()) return;
+  const c = ar.config;
+  const total = Math.round(Number(c.paceSec) || 0);
+  $('autoPaceMin').value = Math.floor(total / 60);
+  $('autoPaceSec').value = total % 60;
+  $('autoJitter').value = Math.round((Number(c.jitter) || 0) * 100);
+  $('autoDeviation').value = c.deviation ?? 0;
+  $('autoStopEvery').value = c.stopEvery ?? 0;
+  $('autoStopDuration').value = c.stopDuration ?? 15;
+  $('autoLoop').checked = c.loop !== false;
+}
+
+async function postAuto(body) {
+  const result = await api('/api/shell/autorun', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  renderState(result);
+  return result;
+}
+
+function applyAutoSettings() {
+  clearTimeout(autoConfigTimer);
+  autoConfigTimer = setTimeout(async () => {
+    try {
+      let config;
+      try { config = readAutoConfig(); } catch (e) { return; }
+      await postAuto(config);
+    } catch (e) {
+      notice(e.message, 'err');
     }
-    return;
-  }
-  clearInterval(auto.timer);
-  auto = null;
-  autoMessage = message || '';
-  updateControls();
-  updateAutoUi();
+  }, 200);
 }
 
-async function pushAutoGps(sample) {
-  try {
-    await api('/api/shell/location', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        latitude: sample.latitude,
-        longitude: sample.longitude,
-        speed: Math.min(11, Math.max(0, sample.speed)),
-        accuracy: 5 + Math.random() * 5,
-      }),
-    });
-  } catch (e) {
-    if (!auto) return;
-    stopAuto('自动跟随已停止: 定位推送失败');
-    notice('自动跟随已停止: ' + e.message, 'err');
-  }
+async function startAuto() {
+  if (autorunRunning()) return;
+  if (!runActive || !shellState || !shellConnected) throw new Error('请先开始跑步');
+  await postAuto({ action: 'start', ...readAutoConfig() });
+  notice('自动跟随已开始', 'ok');
 }
 
-async function pushAutoSensors(sample) {
-  try {
-    await Promise.all([
-      api('/api/shell/accelerometer', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(sample.accelerometer),
-      }),
-      api('/api/shell/gyroscope', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(sample.gyroscope),
-      }),
-    ]);
-  } catch (e) {
-    if (!auto) return;
-    stopAuto('自动跟随已停止: 传感器推送失败');
-    notice('自动跟随已停止: ' + e.message, 'err');
-  }
+async function stopAuto(message) {
+  if (!autorunRunning()) return;
+  await postAuto({ action: 'stop' });
+  notice(message || '自动跟随已停止', 'ok');
 }
 
-function autoTick() {
-  if (!auto) return;
-  const now = Date.now();
-  let dt = (now - auto.lastAt) / 1000;
-  auto.lastAt = now;
-  if (!(dt > 0)) dt = AUTO_TICK_MS / 1000;
-  const sample = auto.session.step(dt);
-  const run = shellState && shellState.run;
-  if (!run || (!run.active && !run.paused) || run.stopping || run.finished) {
-    stopAuto('跑步已结束');
-    return;
-  }
-  if (sample.finished) {
-    stopAuto('已到达路线终点');
-    return;
-  }
-  if (now - auto.gpsAt >= 1000 && !auto.gpsBusy) {
-    auto.gpsAt = now;
-    auto.gpsBusy = true;
-    pushAutoGps(sample).finally(() => {
-      if (auto) auto.gpsBusy = false;
-    });
-  }
-  if (!auto.sensorBusy) {
-    auto.sensorBusy = true;
-    pushAutoSensors(sample).finally(() => {
-      if (auto) auto.sensorBusy = false;
-    });
-  }
-  if (now - auto.uiAt >= 200) {
-    auto.uiAt = now;
-    updateAutoUi();
-  }
+function releaseEntropyStick(stick, send) {
+  if (!stick.active && !stick.x && !stick.y) return;
+  stick.active = false;
+  if (stick.timer) { clearInterval(stick.timer); stick.timer = null; }
+  stick.x = 0;
+  stick.y = 0;
+  if (stick.el) stick.el.classList.remove('dragging');
+  if (stick.knob) stick.knob.style.transform = 'translate(0px, 0px)';
+  if (send) sendEntropy();
+}
+
+function releaseEntropySticks() {
+  releaseEntropyStick(entropySticks.offset, false);
+  releaseEntropyStick(entropySticks.warp, false);
+}
+
+function entropyPayload() {
+  return {
+    offsetX: entropySticks.offset.x,
+    offsetY: -entropySticks.offset.y,
+    warpX: entropySticks.warp.x,
+    warpY: -entropySticks.warp.y,
+  };
+}
+
+function sendEntropy() {
+  if (!shellConnected || !autorunRunning()) return;
+  api('/api/shell/autorun/entropy', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(entropyPayload()),
+  }).then((result) => {
+    if (!result || !Array.isArray(result.preview) || !shellState || !shellState.autorun) return;
+    shellState.autorun.preview = result.preview;
+    renderAutoTrail(shellState.autorun);
+  }).catch(() => {});
+}
+
+function bindEntropyStick(key) {
+  const stick = entropySticks[key];
+  const el = stick.el;
+  if (!el) return;
+  const setFromEvent = (event) => {
+    const rect = el.getBoundingClientRect();
+    const max = rect.width / 2 - 18;
+    let x = (event.clientX - (rect.left + rect.width / 2)) / max;
+    let y = (event.clientY - (rect.top + rect.height / 2)) / max;
+    const r = Math.hypot(x, y);
+    if (r > 1) { x /= r; y /= r; }
+    stick.x = x;
+    stick.y = y;
+    if (stick.knob) stick.knob.style.transform = `translate(${x * max}px, ${y * max}px)`;
+  };
+  const end = () => releaseEntropyStick(stick, true);
+  el.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (!autorunRunning()) { notice('先开始自动跟随', 'err'); return; }
+    event.preventDefault();
+    stick.active = true;
+    el.classList.add('dragging');
+    try { el.setPointerCapture(event.pointerId); } catch (e) {}
+    setFromEvent(event);
+    sendEntropy();
+    stick.timer = setInterval(() => {
+      if (!autorunRunning()) { releaseEntropyStick(stick, false); return; }
+      sendEntropy();
+    }, 200);
+  });
+  el.addEventListener('pointermove', (event) => {
+    if (!stick.active) return;
+    setFromEvent(event);
+  });
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('lostpointercapture', end);
 }
 
 function updateAutoUi() {
+  syncAutoConfig();
   const stateEl = $('autoState');
   if (!stateEl) return;
+  const ar = autorunState();
   const route = currentAutoRoute();
   const badges = [];
-  if (auto) {
+  if (ar && ar.running) {
     badges.push(badge('自动跟随中', 'ok'));
-    if (auto.session.mode === 'join') badges.push(badge('正在回到路线', 'warn'));
-    if (auto.session.stopRemaining > 0) badges.push(badge('突然停顿', 'warn'));
-    else if (auto.session.mode === 'follow' && auto.session.offset > 3) badges.push(badge('偏离路线', 'warn'));
-    badges.push(badge(auto.session.loop ? '循环' : '单程', 'info'));
+    if (ar.mode === 'join') badges.push(badge('正在回到路线', 'warn'));
+    if (ar.stopped) badges.push(badge('突然停顿', 'warn'));
+    else if (ar.mode === 'follow' && ar.offset > 3) badges.push(badge('偏离路线', 'warn'));
+    badges.push(badge(ar.loop ? '循环' : '单程', 'info'));
   } else {
     badges.push(badge('未启动', 'muted'));
     if (!route) badges.push(badge('没有路线', 'bad'));
   }
   stateEl.innerHTML = badges.join('');
-  const s = auto && auto.session;
-  $('autoPaceNow').textContent = s && s.speed > 0.05 ? formatPace(1000 / s.speed) : '--';
-  $('autoPaceAvg').textContent = s && s.traveled > 0.5 ? formatPace((s.elapsed / s.traveled) * 1000) : '--';
+  const s = ar && ar.running ? ar : null;
+  $('autoPaceNow').textContent = s && s.currentPace ? formatPace(s.currentPace) : '--';
+  $('autoPaceAvg').textContent = s && s.averagePace ? formatPace(s.averagePace) : '--';
   $('autoDistance').textContent = s ? (s.traveled >= 1000 ? (s.traveled / 1000).toFixed(2) + ' km' : Math.round(s.traveled) + ' m') : '--';
-  $('autoProgress').textContent = s && s.route.length > 0 ? Math.round((s.routeS / s.route.length) * 100) + '%' : '--';
+  $('autoProgress').textContent = s && s.routeLength > 0 ? Math.round((s.routeS / s.routeLength) * 100) + '%' : '--';
   $('autoOffset').textContent = s ? (s.offset > 0 ? s.offset.toFixed(1) + ' m' : '0 m') : '--';
-  $('autoSensors').textContent = s ? '模拟中' : '--';
+  $('autoSensors').textContent = s ? (shellState && shellState.signals && !shellState.signals.sensors ? '已关闭' : '模拟中') : '--';
+  for (const key of ['offset', 'warp']) {
+    const el = entropySticks[key].el;
+    if (el) el.classList.toggle('disabled', !s);
+  }
   if (s) {
-    const stop = s.stopRemaining > 0 ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
-    $('autoHint').textContent = `路线 ${auto.routeName || '--'} / ${Math.round(s.route.length)} m，目标配速 ${formatPace(s.paceSec)}${stop}。`;
+    const stop = s.stopped ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
+    $('autoHint').textContent = `路线 ${ar.routeName || '--'} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。`;
     return;
   }
-  if (autoMessage) {
-    $('autoHint').textContent = autoMessage;
+  if (ar && ar.message) {
+    $('autoHint').textContent = ar.message;
     return;
-  }
-  let length = 0;
-  if (route && window.AutoRun) {
-    try { length = new window.AutoRun.Route(route.points).length; } catch (e) {}
   }
   $('autoHint').textContent = route
-    ? `路线 ${route.name || route.id || '--'} / ${Math.round(length)} m，开始跑步后可自动跟随。`
+    ? `路线 ${route.name || route.id || '--'}，开始跑步后可自动跟随。`
     : '当前没有可跟随的路线，请先在“设置”中选择阳光跑任务和路线。';
 }
 
@@ -1491,10 +1501,14 @@ function showStep(index) {
     requestAnimationFrame(() => {
       ensureMap();
       if (step === 2) refreshRoute(true);
-      if (step === 3) drawSensorCharts();
+      if (step === 3) {
+        drawSensorCharts();
+        renderRoute(routeData, false);
+        renderAutoTrail(shellState && shellState.autorun);
+      }
     });
     if (step === 3 && (runActive || runPaused) && !currentAutoRoute()) {
-      loadAutoRoute().catch(() => {});
+      refreshRoute(false).catch(() => {});
     }
   }
   renderMpMessages();
@@ -1627,17 +1641,41 @@ $('runMode').addEventListener('change', () => {
 $('autoStartBtn').addEventListener('click', async () => {
   try { await startAuto(); } catch (e) { notice(e.message, 'err'); }
 });
-$('autoStopBtn').addEventListener('click', () => {
-  stopAuto('已停止自动跟随');
-  notice('自动跟随已停止', 'ok');
+$('autoStopBtn').addEventListener('click', async () => {
+  try { await stopAuto('已停止自动跟随'); } catch (e) { notice(e.message, 'err'); }
+});
+$('autoResetBtn').addEventListener('click', async () => {
+  try { await postAuto({ action: 'reset' }); notice('偏移已归零', 'ok'); } catch (e) { notice(e.message, 'err'); }
 });
 for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoDeviation', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
 $('autoLoop').addEventListener('change', applyAutoSettings);
+for (const key of ['offset', 'warp']) {
+  const stick = entropySticks[key];
+  stick.el = $(key === 'offset' ? 'autoOffsetStick' : 'autoWarpStick');
+  stick.knob = $(key === 'offset' ? 'autoOffsetKnob' : 'autoWarpKnob');
+  bindEntropyStick(key);
+}
 
-document.addEventListener('change', (event) => {
+document.addEventListener('change', async (event) => {
   const target = event.target;
-  if (!target || !target.matches || !target.matches('[data-face-checks]')) return;
-  for (const el of document.querySelectorAll('[data-face-checks]')) el.checked = target.checked;
+  if (!target || !target.matches) return;
+  if (target.matches('[data-face-checks]')) {
+    for (const el of document.querySelectorAll('[data-face-checks]')) el.checked = target.checked;
+    return;
+  }
+  if (target.id === 'muteGps' || target.id === 'muteSensors') {
+    try {
+      const result = await api('/api/shell/signals', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ gps: !$('muteGps').checked, sensors: !$('muteSensors').checked }),
+      });
+      renderState(result);
+      notice('信号开关已更新', 'ok');
+    } catch (e) {
+      notice(e.message, 'err');
+    }
+  }
 });
 
 $('autoRefresh').addEventListener('change', () => {

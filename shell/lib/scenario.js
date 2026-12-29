@@ -109,6 +109,7 @@ function startAutoPush(phone) {
   if (cfg.gps) {
     timers.push(setInterval(() => {
       phone.syncRunning();
+      if (!phone.signals.gps) return;
       if (!phone.running || phone.runtime.locationHandlers.length === 0) return;
       const now = Date.now();
       if (now - phone.lastGpsEmitAt < cfg.gpsInterval) return;
@@ -120,6 +121,7 @@ function startAutoPush(phone) {
     const scale = Number.isFinite(cfg.jitter) ? cfg.jitter : 1;
     timers.push(setInterval(() => {
       phone.syncRunning();
+      if (!phone.signals.sensors) return;
       if (!phone.running) return;
       const now = Date.now();
       if (now - phone.lastSensorEmitAt < cfg.sensorInterval) return;

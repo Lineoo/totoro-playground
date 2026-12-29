@@ -12,7 +12,6 @@ const STATIC = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/miniapp.html': ['miniapp.html', 'text/html; charset=utf-8'],
   '/miniapp.js': ['miniapp.js', 'text/javascript; charset=utf-8'],
-  '/autorun.js': ['autorun.js', 'text/javascript; charset=utf-8'],
 };
 const LEAFLET_DIST = path.join(__dirname, 'node_modules', 'leaflet', 'dist');
 const APP_ROOT = path.join(__dirname, '..', 'app');

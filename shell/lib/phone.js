@@ -2,6 +2,7 @@ const fs = require('fs');
 const { createWx, wechatRequest, DEFAULT_BASE, clone } = require('./wx');
 const { MiniApp, resolveRoute } = require('./runtime');
 const scenario = require('./scenario');
+const { AutoRun } = require('./autorun');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEFAULT_DEVICE = {
@@ -141,6 +142,7 @@ class Phone {
     this.lastSensorEmitAt = 0;
     this.autoPush = { gps: false, gpsInterval: 1000, sensors: false, sensorInterval: 1000, jitter: 1 };
     this.autoPushTimers = [];
+    this.signals = { gps: true, sensors: true };
     this.notifications = [];
     this.accelerometer = { x: 0.1, y: 0.2, z: 9.8 };
     this.gyroscope = { x: 0, y: 0, z: 0.01 };
@@ -207,6 +209,7 @@ class Phone {
     platform.createSelectorQuery = () => this.miniapp.createSelectorQuery(this.miniapp.current);
 
     scenario.startAutoPush(this);
+    this.autorun = new AutoRun(this);
   }
 
   get events() { return this.runtime.events; }
@@ -291,6 +294,7 @@ class Phone {
       speed: Number.isFinite(Number(o.speed)) ? Number(o.speed) : 0,
       altitude: Number.isFinite(Number(o.altitude)) ? Number(o.altitude) : 0,
     };
+    if (!this.signals.gps) return this.snapshot();
     scenario.emitLocation(this, location);
     this.lastGpsEmitAt = Date.now();
     return this.snapshot();
@@ -304,11 +308,13 @@ class Phone {
     if (kind === 'accelerometer') {
       this.accelerometer = data;
       this.sensorBase.accelerometer = clone(data);
+      if (!this.signals.sensors) return this.snapshot();
       this.lastSensorEmitAt = Date.now();
       this.runtime.emitAccelerometer(clone(data));
     } else {
       this.gyroscope = data;
       this.sensorBase.gyroscope = clone(data);
+      if (!this.signals.sensors) return this.snapshot();
       this.lastSensorEmitAt = Date.now();
       this.runtime.emitGyroscope(clone(data));
     }
@@ -340,6 +346,44 @@ class Phone {
     return this.snapshot();
   }
 
+  setSignals(input) {
+    const o = input || {};
+    const updates = {};
+    for (const key of ['gps', 'sensors']) {
+      if (o[key] === undefined) continue;
+      if (typeof o[key] !== 'boolean') throw error(key + ' 必须是布尔值');
+      updates[key] = o[key];
+    }
+    if (Object.keys(updates).length === 0) throw error('至少提供 gps、sensors 之一');
+    Object.assign(this.signals, updates);
+    return this.snapshot();
+  }
+
+  setAutoRun(input) {
+    const o = input || {};
+    const action = o.action;
+    if (action !== undefined && !['start', 'stop', 'reset'].includes(action)) throw error('action 只能是 start、stop、reset');
+    if (action === 'stop') {
+      this.autorun.stop('已停止自动跟随');
+      return this.snapshot();
+    }
+    if (action === 'reset') {
+      this.autorun.reset();
+      return this.snapshot();
+    }
+    const configKeys = ['paceSec', 'jitter', 'deviation', 'stopEvery', 'stopDuration', 'loop'];
+    const hasConfig = configKeys.some((key) => o[key] !== undefined);
+    if (!hasConfig && action !== 'start') throw error('没有可更新的参数');
+    if (hasConfig) this.autorun.configure(o);
+    if (action === 'start') this.autorun.start();
+    return this.snapshot();
+  }
+
+  setAutoRunEntropy(input) {
+    this.autorun.setEntropy(input);
+    return { ok: true, preview: this.autorun.previewPath() };
+  }
+
   setCamera(input) {
     const o = input || {};
     let base64 = o.base64 || o.data || '';
@@ -368,6 +412,7 @@ class Phone {
     if (![0, 2, 3].includes(runType)) throw error('runType 只能是 0、2、3');
     if (!this.runtime.storage.get('token')) throw error('还没有 token，先调用 POST /token');
     if (!this.runtime.storage.get('userInfo')) throw error('还没有学生信息，先调用 POST /token');
+    this.autorun.stop('');
 
     this.running = true;
     try {
@@ -481,6 +526,7 @@ class Phone {
   }
 
   async stopRun() {
+    this.autorun.stop('跑步已结束');
     const page = this.page;
     if (!page) throw error('当前没有运行中的页面');
     if (!page._runHasFinished && !page._isStoppingRun) {
@@ -556,6 +602,8 @@ class Phone {
       gyroscope: clone(this.gyroscope),
       camera: { ready: !!(camera && camera.base64), bytes: camera && camera.base64 ? camera.base64.length : 0 },
       run,
+      signals: clone(this.signals),
+      autorun: this.autorun.snapshot(),
       autoPush: clone(this.autoPush),
       submission: this.submission(),
       storageKeys: Array.from(this.runtime.storage.keys()).sort(),

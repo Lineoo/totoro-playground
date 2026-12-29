@@ -433,6 +433,11 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
 .auto-state { margin: 10px 0 8px; }
 .auto-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 8px; }
 .auto-hint { min-height: 36px; margin: 0 0 4px; }
+.entropy-sticks { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 12px; }
+.entropy-stick { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.entropy-label { font-size: 12px; font-weight: 600; }
+.stick-small { width: 96px; height: 96px; }
+.stick-small .joystick-knob { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
 
 .wide {
   width: 100%;
@@ -447,7 +452,7 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(300px, 0.8fr);
   gap: 16px;
-  align-items: stretch;
+  align-items: start;
 }
 .run-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .map-panel { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -525,7 +530,7 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
 }
 .sub-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .sub-tab:hover { filter: none; color: var(--ink); }
-.sub-body { min-height: 96px; }
+.sub-body { min-height: 96px; max-height: 380px; overflow-y: auto; padding-right: 2px; }
 
 .mini-panel {
   position: fixed;

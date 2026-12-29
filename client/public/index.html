@@ -202,16 +202,37 @@
                 <div class="metric"><span class="metric-label">距路线</span><span id="autoOffset" class="metric-value">--</span></div>
                 <div class="metric"><span class="metric-label">传感器</span><span id="autoSensors" class="metric-value">--</span></div>
               </div>
-              <p id="autoHint" class="hint auto-hint">开始跑步后可沿当前路线自动跟随。</p>
+              <p id="autoHint" class="hint auto-hint">自动跑由 shell 执行，关闭页面后仍会继续。开始跑步后可沿当前路线自动跟随。</p>
+              <div class="entropy-sticks">
+                <div class="entropy-stick">
+                  <span class="entropy-label">全局偏移</span>
+                  <div id="autoOffsetStick" class="joystick stick-small" title="推动累积全局偏移，松手保持">
+                    <div class="joystick-axis"></div>
+                    <div id="autoOffsetKnob" class="joystick-knob"></div>
+                  </div>
+                  <span class="hint">推动累积，松手保持</span>
+                </div>
+                <div class="entropy-stick">
+                  <span class="entropy-label">路径扭曲</span>
+                  <div id="autoWarpStick" class="joystick stick-small" title="推动让后续路径持续弯曲，松手保持弯曲">
+                    <div class="joystick-axis"></div>
+                    <div id="autoWarpKnob" class="joystick-knob"></div>
+                  </div>
+                  <span class="hint">推动持续弯曲后续路径</span>
+                </div>
+              </div>
               <div class="buttons">
                 <button id="autoStartBtn" type="button">开始自动跟随</button>
                 <button id="autoStopBtn" type="button" class="ghost">停止自动</button>
+                <button id="autoResetBtn" type="button" class="ghost">偏移归零</button>
               </div>
             </div>
             <div id="runAdvanced" hidden>
               <label class="check"><input type="checkbox" data-face-checks> 保留人脸检查</label>
               <p class="hint">和设置页的选项同步，下次开始跑步时生效。</p>
-              <p class="muted">其他高级操作尚未实现。</p>
+              <label class="check"><input id="muteGps" type="checkbox"> 关闭 GPS 定位信号</label>
+              <label class="check"><input id="muteSensors" type="checkbox"> 关闭传感器信号</label>
+              <p class="hint">模拟手机熄屏：只暂停向小程序注入信号，自动跟随本身继续运行。</p>
             </div>
             <p id="runTabPlaceholder" class="muted" hidden></p>
           </div>
@@ -410,7 +431,6 @@
 </main>
 
 <script src="/leaflet/leaflet.js"></script>
-<script src="autorun.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

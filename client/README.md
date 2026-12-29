@@ -22,7 +22,6 @@ client/
   - style.css
   - miniapp.html
   - miniapp.js
-  - autorun.js    # 自动跟随：路线插值、配速与系统误差控制、偏离路线、突发停顿、传感器模拟
 - index.js
 - package.json
 - tokenScan.js    # 扫描获取本地 token
