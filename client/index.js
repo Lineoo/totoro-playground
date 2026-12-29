@@ -3,7 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { scanTokens } = require('./tokenScan');
+const { scanTokens } = require('./lib/token');
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],

@@ -16,6 +16,8 @@ API 见 [docs/api.md](../docs/api.md)。
 
 ```
 client/
+- lib/
+  - token.js      # 扫描获取本地 token
 - public/
   - app.js
   - index.html
@@ -24,5 +26,4 @@ client/
   - miniapp.js
 - index.js
 - package.json
-- tokenScan.js    # 扫描获取本地 token
 ```
