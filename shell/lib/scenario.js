@@ -1,8 +1,6 @@
 const { clone } = require('./wx');
 
 const ROUTES = { home: 'pages/index/index', run: 'pages/run/index' };
-const GPS_PUSH_INTERVAL = 1000;
-const SENSOR_PUSH_INTERVAL = 1000;
 
 const jitter = (scale) => (Math.random() * 2 - 1) * scale;
 
@@ -19,7 +17,6 @@ function modalDecider(o) {
   return { confirm: true, cancel: false };
 }
 
-// TODO: 隐式注入，尚未反馈给 client：默认绕过人脸检查。
 function applyFaceBypass(page) {
   if (page.data.sunrunConfig) page.data.sunrunConfig.sunrunStartFace = '0';
   if (page.data.sunrunlimiting) page.data.sunrunlimiting.faceFlag = '0';
@@ -57,7 +54,6 @@ function applyAppDefaults(app) {
   if (gd.Custom === undefined) gd.Custom = {};
 }
 
-// TODO: 隐式注入，尚未反馈给 client：baseUrl 和登录态同步进 app.globalData。
 function syncApp(app, phone) {
   const gd = app && app.globalData;
   if (!gd) return;
@@ -65,7 +61,6 @@ function syncApp(app, phone) {
   gd.userInfo = phone.runtime.storage.get('userInfo') || null;
 }
 
-// TODO: 隐式注入，尚未反馈给 client：没有定位监听时直接调用页面定位处理函数。
 function emitLocation(phone, location) {
   const handled = phone.runtime.emitLocation(location);
   if (!handled && phone.page && typeof phone.page.handleLocationChange === 'function') {
@@ -73,7 +68,6 @@ function emitLocation(phone, location) {
   }
 }
 
-// TODO: 隐式注入，尚未反馈给 client：强制切到跑步页并关闭其他页面。
 function openRunPage(miniapp, runType) {
   const existing = miniapp.tabPages.get(ROUTES.run);
   if (existing) {
@@ -90,57 +84,66 @@ function openRunPage(miniapp, runType) {
   miniapp.tabPages.set(ROUTES.run, page);
   miniapp.stack = [page];
   miniapp.current = page;
+  miniapp.phone.notify('route', '打开跑步页', `${ROUTES.run} runType=${runType}`);
   return page;
 }
 
-// TODO: 隐式注入，尚未反馈给 client：登录成功后自动切到首页。
 function launchHome(miniapp) {
   if (!miniapp.runtime.storage.get('token')) return null;
   const existing = miniapp.tabPages.get(ROUTES.home);
   if (existing && miniapp.current === existing) return existing;
   try {
-    return miniapp.switchTab(ROUTES.home);
+    const page = miniapp.switchTab(ROUTES.home);
+    miniapp.phone.notify('route', '切换到首页', ROUTES.home);
+    return page;
   } catch (e) {
     miniapp.logger.error && miniapp.logger.error('打开首页失败:', e && e.stack || e);
     return null;
   }
 }
 
-// TODO: 隐式注入，尚未反馈给 client：跑步期间每秒补推 GPS 和带噪声的传感器数据。
 function startAutoPush(phone) {
+  for (const timer of phone.autoPushTimers || []) clearInterval(timer);
+  const cfg = phone.autoPush || {};
   const timers = [];
-  timers.push(setInterval(() => {
-    phone.syncRunning();
-    if (!phone.running || phone.runtime.locationHandlers.length === 0) return;
-    const now = Date.now();
-    if (now - phone.lastGpsEmitAt < GPS_PUSH_INTERVAL) return;
-    phone.lastGpsEmitAt = now;
-    phone.runtime.emitLocation(phone.runtime.state.location);
-  }, GPS_PUSH_INTERVAL));
-  timers.push(setInterval(() => {
-    phone.syncRunning();
-    if (!phone.running) return;
-    const now = Date.now();
-    if (now - phone.lastSensorEmitAt < SENSOR_PUSH_INTERVAL) return;
-    phone.lastSensorEmitAt = now;
-    const accBase = phone.sensorBase.accelerometer;
-    const gyroBase = phone.sensorBase.gyroscope;
-    const acc = {
-      x: accBase.x + jitter(0.08),
-      y: accBase.y + jitter(0.08),
-      z: accBase.z + jitter(0.12),
-    };
-    const gyro = {
-      x: gyroBase.x + jitter(0.02),
-      y: gyroBase.y + jitter(0.02),
-      z: gyroBase.z + jitter(0.02),
-    };
-    phone.accelerometer = acc;
-    phone.gyroscope = gyro;
-    phone.runtime.emitAccelerometer(clone(acc));
-    phone.runtime.emitGyroscope(clone(gyro));
-  }, SENSOR_PUSH_INTERVAL));
+  if (cfg.gps) {
+    timers.push(setInterval(() => {
+      phone.syncRunning();
+      if (!phone.running || phone.runtime.locationHandlers.length === 0) return;
+      const now = Date.now();
+      if (now - phone.lastGpsEmitAt < cfg.gpsInterval) return;
+      phone.lastGpsEmitAt = now;
+      phone.runtime.emitLocation(phone.runtime.state.location);
+    }, cfg.gpsInterval));
+  }
+  if (cfg.sensors) {
+    const scale = Number.isFinite(cfg.jitter) ? cfg.jitter : 1;
+    timers.push(setInterval(() => {
+      phone.syncRunning();
+      if (!phone.running) return;
+      const now = Date.now();
+      if (now - phone.lastSensorEmitAt < cfg.sensorInterval) return;
+      phone.lastSensorEmitAt = now;
+      const accBase = phone.sensorBase.accelerometer;
+      const gyroBase = phone.sensorBase.gyroscope;
+      const acc = {
+        x: accBase.x + jitter(0.08 * scale),
+        y: accBase.y + jitter(0.08 * scale),
+        z: accBase.z + jitter(0.12 * scale),
+      };
+      const gyro = {
+        x: gyroBase.x + jitter(0.02 * scale),
+        y: gyroBase.y + jitter(0.02 * scale),
+        z: gyroBase.z + jitter(0.02 * scale),
+      };
+      phone.accelerometer = acc;
+      phone.gyroscope = gyro;
+      phone.runtime.emitAccelerometer(clone(acc));
+      phone.runtime.emitGyroscope(clone(gyro));
+    }, cfg.sensorInterval));
+  }
   for (const timer of timers) if (timer.unref) timer.unref();
+  phone.autoPushTimers = timers;
 }
 
 module.exports = {

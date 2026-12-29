@@ -34,6 +34,8 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 | tabbar / 导航栏 | 已实现 | 按 `app-config.json` 的 `tabBar` 绘制原生 tabbar（含 base64 图标），页面 `window` 配置控制导航栏；应用没有使用自定义 tabbar |
 | 登录态 | 已实现 | 通过 `POST /token` 注入 token 和 userInfo，页面正常读写 storage；登录页不在主流程内 |
 
+`app.globalData.host` 和 `userInfo` 同步自 `/state` 的 `baseUrl`、`userInfo`，都由 `/token` 显式设置。定位没有监听器时会直接交给页面 `handleLocationChange`，由 `/location` 请求显式触发。
+
 主流程实际用到的组件已经能展开运行：
 
 - Vant：`van-popup`、`van-picker`、`van-picker-column`、`van-overlay`、`van-transition`、`van-icon`、`van-loading`
@@ -71,7 +73,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 
 - **已实现**：`getLocation`、`onLocationChange`、`offLocationChange`、`onLocationChangeError`、`offLocationChangeError`、`startLocationUpdate`、`startLocationUpdateBackground`、`stopLocationUpdate`
 - **已实现**：加速度计和陀螺仪的 `start*`、`stop*`、`on*Change`、`off*Change`
-- 位置来自 shell 状态接口注入；跑步期间 shell 每秒补推一次当前位置和带噪声的传感器数据。
+- 位置来自 shell 状态接口注入。跑步期间的 GPS 和带噪声传感器自动补推默认关闭，需要 client 或 `POST /auto-push` 显式开启并配置间隔和噪声倍数。
 - **未实现**：真实 GPS、`chooseLocation`、模糊定位
 
 ### 摄像头、文件与音频
@@ -94,6 +96,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 ## 与 shell HTTP 的关系
 
 - `GET /view` 返回当前页面的渲染树、页面配置和原生 UI 状态。
+- `GET /events` 记录小程序动作；`GET /notifications` 记录 shell 发给 client 的通知，例如登录后切换到首页、打开跑步页。client 在左下角全局通知通道按多条消息显示并自动超时，右下角通道留给小程序提示。
 - `POST /event` 回传页面事件，`POST /modal` 回答弹窗，`POST /tabbar` 切换 tab，`POST /back` 返回，`POST /pull-refresh` 触发下拉刷新。
 - client 打开过左侧小程序悬浮面板后，`showModal` 会等待界面响应；未打开时保持无人值守自动处理（默认确认，`重试提交`、`去打卡`、`去核验`、`去制证` 按取消）。
 

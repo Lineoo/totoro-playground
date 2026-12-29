@@ -25,6 +25,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `run` | object \| null | 跑步页状态，还没加载跑步页时为 `null` |
 | `submission` | object | `{ main, detail }`，每项为 `null` 或 `{ http, ok, code, status, msg }` |
 | `storageKeys` | string[] | 模拟存储里的键名 |
+| `autoPush` | object | 自动补推配置 `{ gps, gpsInterval, sensors, sensorInterval, jitter }`，默认全部关闭 |
 
 `run` 字段：
 
@@ -64,11 +65,29 @@ shell 默认监听 `http://127.0.0.1:18081`。
 }
 ```
 
-`type` 为 `gps`、`sensor`、`camera`、`prompt`、`device` 之一。记录包括 `getLocation`、定位监听、传感器监听、拍照、弹窗、轻提示、读取设备信息等动作。
+`type` 为 `gps`、`sensor`、`camera`、`prompt`、`device`、`storage` 之一。记录包括 `getLocation`、定位监听、传感器监听、拍照、弹窗、轻提示、读取设备信息、清空存储等动作。
 
 ### DELETE `/events`
 
 清空动作记录，返回 `{ "events": [] }`。
+
+### GET `/notifications`
+
+返回 shell 发给 client 的通知，最多保留 500 条：
+
+```json
+{
+  "notifications": [
+    { "at": 1767000000000, "type": "route", "label": "切换到首页", "detail": "pages/index/index" }
+  ]
+}
+```
+
+登录成功后切换到首页、打开跑步页等 shell 主动改变页面状态的操作会记录在这里，和 `/events` 的小程序动作记录分开。
+
+### DELETE `/notifications`
+
+清空通知，返回 `{ "notifications": [] }`。
 
 ### GET `/requests`
 
@@ -129,7 +148,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/location`
 
-设置 GPS，并触发页面已注册的定位回调。跑步期间 shell 还有一个每秒检查的时钟：如果这段时间没有新的定位推送且页面注册了定位回调，就把当前 GPS 状态推给页面，避免页面因长时间没有定位而提示信号丢失。
+设置 GPS，并触发页面已注册的定位回调。如果开启了 `POST /auto-push` 的 GPS 自动补推，跑步期间 shell 还会按配置的间隔把当前 GPS 状态推给页面，避免页面因长时间没有定位而提示信号丢失。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -256,7 +275,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/accelerometer` `/gyroscope`
 
-设置传感器数据，并触发对应回调。跑步期间 shell 也会每秒给页面补发一次带轻微噪声的加速度计/陀螺仪数据（如果这一秒没有外部传感器推送）。
+设置传感器数据，并触发对应回调。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -264,6 +283,20 @@ token 失效或学校后端不对会在这里报错。
 | `y` | number | 是 | |
 | `z` | number | 是 | |
 | `timestamp` | number | 否 | |
+
+### POST `/auto-push`
+
+配置跑步期间的自动补推。关闭时 shell 不会自动补发 GPS 或传感器数据，只使用 `/location`、`/accelerometer`、`/gyroscope` 手动注入的数据。每次修改都会重启对应定时器。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `gps` | boolean | 否 | 跑步期间按间隔补推当前 GPS |
+| `gpsInterval` | number | 否 | GPS 补推间隔，毫秒，100-60000，默认 1000 |
+| `sensors` | boolean | 否 | 跑步期间按间隔补推带噪声的加速度和陀螺仪 |
+| `sensorInterval` | number | 否 | 传感器补推间隔，毫秒，100-60000，默认 1000 |
+| `jitter` | number | 否 | 传感器噪声倍数，0-5，默认 1 |
+
+至少提供其中一个字段。成功返回最新手机状态（同 `GET /state`）。
 
 ### POST `/camera`
 

@@ -113,6 +113,8 @@
               <option value="3">3 自助耐力跑</option>
             </select>
           </label>
+          <label class="check"><input type="checkbox" data-face-checks> 保留人脸检查</label>
+          <p class="hint">不勾选时开跑会跳过页面的起跑、中途和终点人脸检查。</p>
           <div class="placeholder-note">路线和跑步模式来自 shell 当前任务，开跑时会带上所选路线。</div>
           <button id="startRunBtn" class="wide" data-action="startRun">开始跑步</button>
         </section>
@@ -193,6 +195,11 @@
                 <button id="autoStartBtn" type="button">开始自动跟随</button>
                 <button id="autoStopBtn" type="button" class="ghost">停止自动</button>
               </div>
+            </div>
+            <div id="runAdvanced" hidden>
+              <label class="check"><input type="checkbox" data-face-checks> 保留人脸检查</label>
+              <p class="hint">和设置页的选项同步，下次开始跑步时生效。</p>
+              <p class="muted">其他高级操作尚未实现。</p>
             </div>
             <p id="runTabPlaceholder" class="muted" hidden></p>
           </div>
@@ -299,6 +306,21 @@
       </section>
 
       <section class="panel">
+        <h2>自动补推</h2>
+        <p class="hint">跑步期间由 shell 按间隔把当前位置和带噪声的传感器数据补推给页面。关闭时只发送手动注入的数据。</p>
+        <div class="checks">
+          <label class="check"><input id="autoPushGps" type="checkbox"> 自动补推 GPS</label>
+          <label class="check"><input id="autoPushSensors" type="checkbox"> 自动补推传感器</label>
+        </div>
+        <div class="row3">
+          <label>GPS 间隔 ms<input id="autoPushGpsInterval" type="number" min="100" max="60000" step="100" value="1000"></label>
+          <label>传感器间隔 ms<input id="autoPushSensorInterval" type="number" min="100" max="60000" step="100" value="1000"></label>
+          <label>传感器噪声倍数<input id="autoPushJitter" type="number" min="0" max="5" step="0.1" value="1"></label>
+        </div>
+        <button data-action="autoPush">应用自动补推配置</button>
+      </section>
+
+      <section class="panel">
         <h2>摄像头</h2>
         <label>照片文件<input id="cameraFile" type="file" accept="image/*"></label>
         <img id="cameraPreview" class="preview" alt="" hidden>
@@ -319,7 +341,7 @@
             </select>
           </label>
           <div class="checks">
-            <label class="check"><input id="faceChecks" type="checkbox"> 保留人脸检查</label>
+            <label class="check"><input id="faceChecks" type="checkbox" data-face-checks> 保留人脸检查</label>
             <label class="check"><input id="offsiteGuard" type="checkbox" checked> 保留离场保护</label>
           </div>
         </div>

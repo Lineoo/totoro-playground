@@ -142,6 +142,9 @@ class Phone {
     this.running = false;
     this.lastGpsEmitAt = 0;
     this.lastSensorEmitAt = 0;
+    this.autoPush = { gps: false, gpsInterval: 1000, sensors: false, sensorInterval: 1000, jitter: 1 };
+    this.autoPushTimers = [];
+    this.notifications = [];
     this.accelerometer = { x: 0.1, y: 0.2, z: 9.8 };
     this.gyroscope = { x: 0, y: 0, z: 0.01 };
     this.sensorBase = {
@@ -211,6 +214,11 @@ class Phone {
 
   get events() { return this.runtime.events; }
   get requests() { return this.runtime.requests; }
+
+  notify(type, label, detail) {
+    this.notifications.push({ at: Date.now(), type, label, detail: detail === undefined ? '' : String(detail) });
+    if (this.notifications.length > 500) this.notifications.splice(0, this.notifications.length - 500);
+  }
 
   userAgent() {
     const d = this.device;
@@ -306,6 +314,31 @@ class Phone {
       this.lastSensorEmitAt = Date.now();
       this.runtime.emitGyroscope(clone(data));
     }
+    return this.snapshot();
+  }
+
+  setAutoPush(input) {
+    const o = input || {};
+    const updates = {};
+    for (const key of ['gps', 'sensors']) {
+      if (o[key] === undefined) continue;
+      if (typeof o[key] !== 'boolean') throw error(key + ' 必须是布尔值');
+      updates[key] = o[key];
+    }
+    for (const key of ['gpsInterval', 'sensorInterval']) {
+      if (o[key] === undefined) continue;
+      const value = Number(o[key]);
+      if (!Number.isInteger(value) || value < 100 || value > 60000) throw error(key + ' 必须是 100-60000 的整数');
+      updates[key] = value;
+    }
+    if (o.jitter !== undefined) {
+      const value = Number(o.jitter);
+      if (!Number.isFinite(value) || value < 0 || value > 5) throw error('jitter 必须是 0-5 的数字');
+      updates.jitter = value;
+    }
+    if (Object.keys(updates).length === 0) throw error('至少提供 gps、sensors、gpsInterval、sensorInterval、jitter 之一');
+    Object.assign(this.autoPush, updates);
+    scenario.startAutoPush(this);
     return this.snapshot();
   }
 
@@ -525,6 +558,7 @@ class Phone {
       gyroscope: clone(this.gyroscope),
       camera: { ready: !!(camera && camera.base64), bytes: camera && camera.base64 ? camera.base64.length : 0 },
       run,
+      autoPush: clone(this.autoPush),
       submission: this.submission(),
       storageKeys: Array.from(this.runtime.storage.keys()).sort(),
     };

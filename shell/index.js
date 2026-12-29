@@ -15,6 +15,8 @@ API（JSON）:
   GET    /state                    读取手机当前状态
   GET    /events                   读取小程序对手机状态的动作记录
   DELETE /events                   清空动作记录
+  GET    /notifications            读取 shell 发给 client 的通知
+  DELETE /notifications            清空通知
   GET    /requests                 读取 shell 发给后端的出站请求
   DELETE /requests                 清空出站请求记录
   POST   /token                    { token, baseUrl?, schoolCode?, userInfo? }
@@ -23,6 +25,7 @@ API（JSON）:
   POST   /location                 { latitude, longitude, accuracy?, speed?, altitude? }
   POST   /accelerometer            { x, y, z, timestamp? }
   POST   /gyroscope                { x, y, z, timestamp? }
+  POST   /auto-push                { gps?, gpsInterval?, sensors?, sensorInterval?, jitter? }
   POST   /camera                   { base64 } 或 { path }
   DELETE /camera                   清空照片
   GET    /route                    加载并返回当前任务和路线（开跑前）?runType=0
@@ -130,6 +133,13 @@ function createServer(phone) {
         phone.events.length = 0;
         return send(res, 200, { events: [] });
       }
+      if (method === 'GET' && pathname === '/notifications') {
+        return send(res, 200, { notifications: phone.notifications });
+      }
+      if (method === 'DELETE' && pathname === '/notifications') {
+        phone.notifications.length = 0;
+        return send(res, 200, { notifications: [] });
+      }
       if (method === 'GET' && pathname === '/requests') {
         return send(res, 200, { outbound: phone.requests });
       }
@@ -165,6 +175,7 @@ function createServer(phone) {
       else if (method === 'POST' && pathname === '/location') result = phone.setLocation(body);
       else if (method === 'POST' && pathname === '/accelerometer') result = phone.setSensor('accelerometer', body);
       else if (method === 'POST' && pathname === '/gyroscope') result = phone.setSensor('gyroscope', body);
+      else if (method === 'POST' && pathname === '/auto-push') result = phone.setAutoPush(body);
       else if (method === 'POST' && pathname === '/camera') result = phone.setCamera(body);
       else if (method === 'DELETE' && pathname === '/camera') result = phone.clearCamera();
       else if (method === 'POST' && pathname === '/run') result = await phone.startRun(body);

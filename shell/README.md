@@ -42,7 +42,7 @@ shell/
 ## 已知限制
 
 - 不实现 `app.js` 的跨进程离线队列：`RunInfo-*` 只存在本次进程内存里，不会在下次启动自动重试历史失败成绩。
-- 传感器不会自动采样，只有调用 API 时才会产生事件；原始逻辑仍会创建 `motionAnalyzer` 并上传遥测摘要，但采样点为空。如果学校严格要求传感器特征，这次成绩可能不达标。
+- 传感器不会自动采样，只有调用 API 或开启 `POST /auto-push` 的自动补推时才会产生事件；原始逻辑仍会创建 `motionAnalyzer` 并上传遥测摘要，但采样点为空。如果学校严格要求传感器特征，这次成绩可能不达标。
 - 设备信息默认是 `Xiaomi 14 / Android 14 / 微信 8.0.50`，UA 带有 `XWEB`、`MMWEBSDK`、`MMWEBID` 字段，`MMWEBID` 默认随机生成；可通过 `POST /device` 修改，UA 和 `getSystemInfoSync` 会同步更新。
 - 不会自动 `wx.login` 刷新 token。token 过期会在 `POST /token` 阶段直接报错。
 - shell 不画界面，由 client 按渲染树显示；不会播放音频。摄像头只提供照片文件，不做真实采集。

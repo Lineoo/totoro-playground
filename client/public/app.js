@@ -3,6 +3,7 @@ const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' }
 
 let lastState = '';
 let lastEvents = '';
+let lastNotifications = '';
 let lastRequests = '';
 let lastBackend = '';
 let lastBackendState = '';
@@ -11,9 +12,6 @@ let config = {};
 let loading = false;
 const openKeys = new Set();
 let grabBusy = false;
-const TAB_NOTES = {
-  advanced: '高级操作面板尚未实现。',
-};
 let tab = 'home';
 let step = 0;
 let runTab = 'simple';
@@ -44,6 +42,10 @@ let mpRunActive = false;
 let mpBaseline = Infinity;
 let mpPrompts = [];
 const mpKeys = new Set();
+let notices = [];
+let noticeSeq = 0;
+const noticeKeys = new Set();
+let noticeBaseline = Date.now();
 const sensorHistory = { accelerometer: [], gyroscope: [] };
 let lastSensorSampleAt = 0;
 
@@ -71,11 +73,47 @@ async function api(path, options) {
   return data;
 }
 
-function notice(text, kind) {
-  const el = $('notice');
-  el.textContent = text;
-  el.className = 'notice ' + (kind || 'ok');
-  el.hidden = false;
+function notice(text, kind, label) {
+  notices.push({
+    key: String(++noticeSeq),
+    at: Date.now(),
+    label: label || (kind === 'err' ? '失败' : '提示'),
+    detail: String(text ?? ''),
+    kind: kind === 'err' ? 'error' : 'toast',
+  });
+  if (notices.length > 30) notices.splice(0, notices.length - 30);
+  renderNotices();
+}
+
+function renderNotices() {
+  const box = $('notice');
+  if (!box) return;
+  const now = Date.now();
+  const visible = notices.filter((p) => now - p.at < 4000);
+  notices = visible;
+  box.hidden = visible.length === 0;
+  if (!visible.length) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = visible.slice(-6).reverse().map((p) => `<div class="mp-msg ${p.kind}">
+    <div class="mp-head">
+      <span class="mp-kind">${esc(p.label)}</span>
+      <span class="mp-time">${esc(fmtTime(p.at))}</span>
+      <button class="mp-close" data-notice-close="${esc(p.key)}" title="关闭">×</button>
+    </div>
+    <div class="mp-text">${esc(p.detail)}</div>
+  </div>`).join('');
+}
+
+function processTrustedNotifications(list) {
+  for (const ev of list) {
+    if (!ev || ev.at < noticeBaseline) continue;
+    const key = `${ev.at}|${ev.type}|${ev.label}|${ev.detail}`;
+    if (noticeKeys.has(key)) continue;
+    noticeKeys.add(key);
+    notice(ev.detail || ev.label || '通知', 'ok', ev.label || '通知');
+  }
 }
 
 function renderStatus() {
@@ -310,6 +348,22 @@ function renderState(state) {
       if (el && document.activeElement !== el && dev[key] !== undefined) el.value = dev[key];
     }
     $('deviceUa').textContent = state.userAgent || '';
+    const autoPush = state.autoPush || {};
+    for (const [key, id] of [
+      ['gps', 'autoPushGps'],
+      ['sensors', 'autoPushSensors'],
+    ]) {
+      const el = $(id);
+      if (el && document.activeElement !== el && autoPush[key] !== undefined) el.checked = !!autoPush[key];
+    }
+    for (const [key, id] of [
+      ['gpsInterval', 'autoPushGpsInterval'],
+      ['sensorInterval', 'autoPushSensorInterval'],
+      ['jitter', 'autoPushJitter'],
+    ]) {
+      const el = $(id);
+      if (el && document.activeElement !== el && autoPush[key] !== undefined) el.value = autoPush[key];
+    }
     setMapLocation(state.location || {});
   }
   sampleSensors(state);
@@ -336,7 +390,7 @@ function receivedHtml(requests) {
   }).join('');
 }
 
-const EVENT_KINDS = { gps: 'info', sensor: 'info', camera: 'warn', prompt: 'warn' };
+const EVENT_KINDS = { gps: 'info', sensor: 'info', camera: 'warn', prompt: 'warn', route: 'info' };
 
 function eventsHtml(events) {
   const list = events.slice(-100).reverse();
@@ -592,6 +646,20 @@ async function refreshEvents() {
   }
 }
 
+async function refreshNotifications() {
+  try {
+    const data = await api('/api/shell/notifications');
+    const notifications = data.notifications || [];
+    const sig = JSON.stringify(notifications);
+    if (sig === lastNotifications) return;
+    lastNotifications = sig;
+    processTrustedNotifications(notifications);
+  } catch (e) {
+    if (e && e.web) webConnected = false;
+    lastNotifications = '';
+  }
+}
+
 async function refreshRequests() {
   try {
     const data = await api('/api/shell/requests');
@@ -614,7 +682,7 @@ async function load(force) {
   if (!force && (!($('autoRefresh').checked) || document.hidden)) return;
   loading = true;
   try {
-    await Promise.all([refreshState(), refreshEvents(), refreshRequests(), refreshBackend(), refreshServices()]);
+    await Promise.all([refreshState(), refreshEvents(), refreshNotifications(), refreshRequests(), refreshBackend(), refreshServices()]);
   } catch (e) {
     if (e && e.web) webConnected = false;
     updateControls();
@@ -713,12 +781,24 @@ async function runAction(action) {
     return { path: '/camera', body: { base64: await readBase64(file) }, done: '照片已设置' };
   }
   if (action === 'clearCamera') return { path: '/camera', method: 'DELETE', done: '照片已清空' };
+  if (action === 'autoPush') {
+    const body = { gps: $('autoPushGps').checked, sensors: $('autoPushSensors').checked };
+    for (const [key, id] of [
+      ['gpsInterval', 'autoPushGpsInterval'],
+      ['sensorInterval', 'autoPushSensorInterval'],
+      ['jitter', 'autoPushJitter'],
+    ]) {
+      const value = num(id);
+      if (value !== undefined) body[key] = value;
+    }
+    return { path: '/auto-push', body, done: '自动补推配置已更新' };
+  }
   if (action === 'run' || action === 'startRun') {
     if (action === 'startRun' && (runActive || runPaused || runStopping)) return { step: 3 };
     const runType = Number(action === 'startRun' ? $('runMode').value : $('runType').value);
     const body = {
       runType,
-      faceChecks: $('faceChecks').checked,
+      faceChecks: document.querySelector('[data-face-checks]').checked,
       offsiteGuard: $('offsiteGuard').checked,
     };
     if (action === 'startRun' && runType !== 2 && routeData && Array.isArray(routeData.routes)) {
@@ -1483,11 +1563,9 @@ $('runTabs').addEventListener('click', (event) => {
   runTab = btn.dataset.runTab;
   $('runSimple').hidden = runTab !== 'simple';
   $('runAuto').hidden = runTab !== 'auto';
+  $('runAdvanced').hidden = runTab !== 'advanced';
   const placeholder = $('runTabPlaceholder');
-  placeholder.hidden = runTab !== 'advanced';
-  if (runTab === 'advanced') {
-    placeholder.textContent = TAB_NOTES[runTab] || '';
-  }
+  placeholder.hidden = true;
   if (runTab !== 'simple') stopJoystick();
   updateControls();
   updateAutoUi();
@@ -1523,6 +1601,12 @@ $('autoStopBtn').addEventListener('click', () => {
 });
 for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter']) $(id).addEventListener('input', applyAutoSettings);
 $('autoLoop').addEventListener('change', applyAutoSettings);
+
+document.addEventListener('change', (event) => {
+  const target = event.target;
+  if (!target || !target.matches || !target.matches('[data-face-checks]')) return;
+  for (const el of document.querySelectorAll('[data-face-checks]')) el.checked = target.checked;
+});
 
 $('autoRefresh').addEventListener('change', () => {
   if ($('autoRefresh').checked) load(true);
@@ -1680,6 +1764,13 @@ $('mpMessages').addEventListener('click', (event) => {
   renderMpMessages();
 });
 
+$('notice').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-notice-close]');
+  if (!btn) return;
+  notices = notices.filter((p) => p.key !== btn.dataset.noticeClose);
+  renderNotices();
+});
+
 $('outboundRequests').addEventListener('click', (event) => {
   const summary = event.target.closest('summary');
   if (!summary) return;
@@ -1701,6 +1792,7 @@ window.addEventListener('resize', () => {
   layoutMini();
 });
 setInterval(idleNoiseTick, 1000);
+setInterval(renderNotices, 500);
 
 async function init() {
   try {
