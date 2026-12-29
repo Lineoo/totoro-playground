@@ -1939,7 +1939,7 @@ const GRAB_HINTS = {
   NO_PERMISSION: '读取微信进程内存被拒绝。请在终端临时执行 sudo sysctl kernel.yama.ptrace_scope=0 后重试，完成后改回 1',
   NO_TOKEN: '微信进程里没找到 token：请在小程序里点开任意页面触发一次请求后重试，并保持窗口开着',
   SCAN_FAILED: '扫描失败',
-  UNSUPPORTED: '当前平台不支持内存扫描（仅 Linux），请手动粘贴 token',
+  UNSUPPORTED: '当前平台不支持内存扫描（仅 Windows 与 Linux），请手动粘贴 token',
 };
 
 $('grabTokenBtn').addEventListener('click', async () => {

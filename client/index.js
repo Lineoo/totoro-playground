@@ -37,7 +37,7 @@ function usage() {
 网页里的 /api/shell/* 会去掉 /api/shell 后转发到 shell。
 /api/backend/* 转发到仿真后端的 /_debug/*。
 /api/services 可以查看、启动、停止本机的 shell 和仿真后端。
-/api/token-scan 只读扫描本机微信进程内存，返回 WXXCX token 候选（仅 Linux）。`);
+/api/token-scan 只读扫描本机微信进程内存，返回 WXXCX token 候选（仅 Windows 与 Linux）。`);
 }
 
 function isLocalRequest(req) {

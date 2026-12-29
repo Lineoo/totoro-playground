@@ -708,7 +708,7 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 ### POST `/api/token-scan`
 
-只读扫描本机微信 WMPF 进程内存，返回形似 `WXXCX` + base64 的 token 候选。仅 Linux 支持，且只接受本机请求。
+只读扫描本机微信 WMPF 进程内存，返回形似 `WXXCX` + base64 的 token 候选。支持 Windows（PowerShell + Win32 API）与 Linux（`/proc/<pid>/mem`），且只接受本机请求。
 
 ```json
 { "tokens": ["WXXCX..."], "error": "", "detail": "", "processes": 1, "bytesRead": 9768704 }
@@ -716,7 +716,7 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 | 字段 | 说明 |
 | --- | --- |
-| `error` | `""` 表示扫到候选；`NO_PROCESS` 没有微信小程序进程；`NO_PERMISSION` 读 `/proc/<pid>/mem` 被拒（需临时 `sudo sysctl kernel.yama.ptrace_scope=0`）；`NO_TOKEN` 进程在但没有 token；`SCAN_FAILED` 其它失败；`UNSUPPORTED` 非 Linux |
+| `error` | `""` 表示扫到候选；`NO_PROCESS` 没有微信小程序进程；`NO_PERMISSION` 读 `/proc/<pid>/mem` 被拒（仅 Linux，需临时 `sudo sysctl kernel.yama.ptrace_scope=0`）；`NO_TOKEN` 进程在但没有 token；`SCAN_FAILED` 其它失败；`UNSUPPORTED` 非 Windows/Linux |
 | `tokens` | token 候选，最多 12 个；网页会逐个 POST 到 `/api/shell/token` 验证，取第一个有效候选 |
 | `detail` | 失败细节 |
 | `processes` | 找到的待扫描 WMPF 进程数 |
