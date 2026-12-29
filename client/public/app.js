@@ -13,7 +13,6 @@ const openKeys = new Set();
 let grabBusy = false;
 const TAB_NOTES = {
   advanced: '高级操作面板尚未实现。',
-  auto: '自动化面板尚未实现。',
 };
 let tab = 'home';
 let step = 0;
@@ -21,6 +20,11 @@ let runTab = 'simple';
 let runActive = false;
 let runPaused = false;
 let runStopping = false;
+let shellState = null;
+let auto = null;
+let autoMessage = '';
+let autoRoutePromise = null;
+const AUTO_TICK_MS = 50;
 let webConnected = true;
 let shellConnected = false;
 let loggedIn = false;
@@ -277,6 +281,8 @@ function renderState(state) {
   runActive = !!(state.run && state.run.active);
   runPaused = !!(state.run && state.run.paused);
   runStopping = !!(state.run && state.run.stopping);
+  shellState = state;
+  if (auto && !runActive && !runPaused) stopAuto('跑步已结束');
   const inRun = runActive || runPaused || runStopping;
   if (inRun && !mpRunActive) beginMpRun();
   else if (!inRun && mpRunActive) mpRunActive = false;
@@ -308,6 +314,7 @@ function renderState(state) {
   }
   sampleSensors(state);
   updateControls();
+  updateAutoUi();
 }
 
 function receivedHtml(requests) {
@@ -722,6 +729,7 @@ async function runAction(action) {
   }
   if (action === 'stopRun') {
     if (!confirm('结束跑步并提交成绩？')) return null;
+    stopAuto('结束跑步');
     return { path: '/run/stop', done: '已结束并提交' };
   }
   if (action === 'logout') return { path: '/logout', done: '已退出登录' };
@@ -733,7 +741,8 @@ function updateControls() {
   $('startRunBtn').textContent = inRun ? '继续跑步' : '开始跑步';
   $('startRunBtn').disabled = !shellConnected || !loggedIn;
   $('runStopBtn').disabled = !inRun || runStopping;
-  $('runStopBtn').hidden = runTab === 'auto';
+  $('autoStartBtn').disabled = !runActive || !!auto;
+  $('autoStopBtn').disabled = !auto;
   $('loginBtn').hidden = loggedIn;
   $('loginBtn').disabled = !shellConnected;
   $('logoutBtn').hidden = !loggedIn;
@@ -746,8 +755,9 @@ function updateControls() {
     simBtn.disabled = loggedIn || !config.backend || !startable(shellSvc) || !startable(backendSvc);
   }
   const joyEl = $('joystick');
-  if (joyEl) joyEl.classList.toggle('disabled', !inRun);
+  if (joyEl) joyEl.classList.toggle('disabled', !inRun || !!auto);
   if (!inRun && joy.active) stopJoystick();
+  else if (auto && joy.active) stopJoystick();
   else if (!joy.active) updateJoystickInfo();
   renderStatus();
 }
@@ -1024,6 +1034,7 @@ async function joyTick() {
 function startJoystick(event) {
   if (event.button !== undefined && event.button !== 0) return;
   if (!runActive && !runPaused) { notice('先开始跑步，再使用摇杆', 'err'); return; }
+  if (auto) { notice('自动跟随运行中，先停止自动再使用摇杆', 'err'); return; }
   if (!shellConnected) { notice('Shell 未连接', 'err'); return; }
   event.preventDefault();
   const el = $('joystick');
@@ -1037,7 +1048,7 @@ function startJoystick(event) {
 }
 
 async function idleNoiseTick() {
-  if (idleNoiseBusy || joy.active) return;
+  if (idleNoiseBusy || joy.active || auto) return;
   if (!(runActive || runPaused) || !shellConnected || !mapLoc) return;
   idleNoiseBusy = true;
   try {
@@ -1074,6 +1085,245 @@ async function idleNoiseTick() {
   } finally {
     idleNoiseBusy = false;
   }
+}
+
+function formatPace(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '--';
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}'${String(total % 60).padStart(2, '0')}"`;
+}
+
+function readAutoPace() {
+  const minutes = Number($('autoPaceMin').value);
+  const seconds = Number($('autoPaceSec').value);
+  if (!Number.isFinite(minutes) || !Number.isFinite(seconds) || minutes < 0 || seconds < 0 || seconds >= 60) return null;
+  const total = Math.round(minutes * 60 + seconds);
+  return total >= 120 && total <= 1200 ? total : null;
+}
+
+function readAutoJitter() {
+  const value = Number($('autoJitter').value);
+  if (!Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(25, value)) / 100;
+}
+
+function currentAutoRoute() {
+  if (routeData && Array.isArray(routeData.routes)) {
+    const route = routeData.routes[Number(routeData.lineDefaultIndex) || 0];
+    if (route && Array.isArray(route.points) && route.points.length >= 2) return route;
+  }
+  return null;
+}
+
+async function loadAutoRoute() {
+  if (currentAutoRoute()) {
+    updateAutoUi();
+    return currentAutoRoute();
+  }
+  if (autoRoutePromise) return autoRoutePromise;
+  autoRoutePromise = (async () => {
+    const runType = shellState && shellState.run ? shellState.run.runType : 0;
+    routeData = await api('/api/shell/route?runType=' + encodeURIComponent(runType));
+    if (mapView) renderRoute(routeData, false);
+    updateAutoUi();
+    return currentAutoRoute();
+  })();
+  try {
+    return await autoRoutePromise;
+  } finally {
+    autoRoutePromise = null;
+  }
+}
+
+function applyAutoSettings() {
+  if (!auto) return;
+  const pace = readAutoPace();
+  if (pace !== null) auto.session.setPace(pace);
+  const jitter = readAutoJitter();
+  if (jitter !== null) auto.session.setJitter(jitter);
+  auto.session.setLoop($('autoLoop').checked);
+  updateAutoUi();
+}
+
+async function startAuto() {
+  if (auto) return;
+  if (!runActive || !shellState) throw new Error('请先开始跑步');
+  if (!window.AutoRun) throw new Error('自动跟随模块未加载');
+  let route = currentAutoRoute();
+  if (!route) {
+    try {
+      route = await loadAutoRoute();
+    } catch (e) {
+      throw new Error('获取当前路线失败: ' + e.message);
+    }
+  }
+  if (!route) throw new Error('当前没有可跟随的路线，请先在“设置”中选择阳光跑任务和路线');
+  if (auto) return;
+  if (!runActive || !shellState) throw new Error('跑步已结束');
+  const paceSec = readAutoPace();
+  if (paceSec === null) throw new Error('配速需在 2\'00" 到 20\'00" 之间');
+  const jitter = readAutoJitter();
+  if (jitter === null) throw new Error('配速波动必须是数字');
+  const location = shellState.location || {};
+  if (!Number.isFinite(location.latitude) || !Number.isFinite(location.longitude) || (location.latitude === 0 && location.longitude === 0)) {
+    throw new Error('当前没有可用定位');
+  }
+  let session;
+  try {
+    session = new window.AutoRun.Session({
+      points: route.points,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      paceSec,
+      jitter,
+      loop: $('autoLoop').checked,
+    });
+  } catch (e) {
+    throw new Error('路线无效: ' + e.message);
+  }
+  auto = {
+    session,
+    routeName: route.name || route.id || '',
+    timer: setInterval(autoTick, AUTO_TICK_MS),
+    lastAt: Date.now(),
+    gpsAt: 0,
+    uiAt: 0,
+    sensorBusy: false,
+    gpsBusy: false,
+  };
+  autoMessage = '';
+  updateControls();
+  updateAutoUi();
+  notice('自动跟随已开始', 'ok');
+  autoTick();
+}
+
+function stopAuto(message) {
+  if (!auto) {
+    if (message) {
+      autoMessage = message;
+      updateAutoUi();
+    }
+    return;
+  }
+  clearInterval(auto.timer);
+  auto = null;
+  autoMessage = message || '';
+  updateControls();
+  updateAutoUi();
+}
+
+async function pushAutoGps(sample) {
+  try {
+    await api('/api/shell/location', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        latitude: sample.latitude,
+        longitude: sample.longitude,
+        speed: Math.min(11, Math.max(0, sample.speed)),
+        accuracy: 5 + Math.random() * 5,
+      }),
+    });
+  } catch (e) {
+    if (!auto) return;
+    stopAuto('自动跟随已停止: 定位推送失败');
+    notice('自动跟随已停止: ' + e.message, 'err');
+  }
+}
+
+async function pushAutoSensors(sample) {
+  try {
+    await Promise.all([
+      api('/api/shell/accelerometer', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(sample.accelerometer),
+      }),
+      api('/api/shell/gyroscope', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(sample.gyroscope),
+      }),
+    ]);
+  } catch (e) {
+    if (!auto) return;
+    stopAuto('自动跟随已停止: 传感器推送失败');
+    notice('自动跟随已停止: ' + e.message, 'err');
+  }
+}
+
+function autoTick() {
+  if (!auto) return;
+  const now = Date.now();
+  let dt = (now - auto.lastAt) / 1000;
+  auto.lastAt = now;
+  if (!(dt > 0)) dt = AUTO_TICK_MS / 1000;
+  const sample = auto.session.step(dt);
+  const run = shellState && shellState.run;
+  if (!run || (!run.active && !run.paused) || run.stopping || run.finished) {
+    stopAuto('跑步已结束');
+    return;
+  }
+  if (sample.finished) {
+    stopAuto('已到达路线终点');
+    return;
+  }
+  if (now - auto.gpsAt >= 1000 && !auto.gpsBusy) {
+    auto.gpsAt = now;
+    auto.gpsBusy = true;
+    pushAutoGps(sample).finally(() => {
+      if (auto) auto.gpsBusy = false;
+    });
+  }
+  if (!auto.sensorBusy) {
+    auto.sensorBusy = true;
+    pushAutoSensors(sample).finally(() => {
+      if (auto) auto.sensorBusy = false;
+    });
+  }
+  if (now - auto.uiAt >= 200) {
+    auto.uiAt = now;
+    updateAutoUi();
+  }
+}
+
+function updateAutoUi() {
+  const stateEl = $('autoState');
+  if (!stateEl) return;
+  const route = currentAutoRoute();
+  const badges = [];
+  if (auto) {
+    badges.push(badge('自动跟随中', 'ok'));
+    if (auto.session.mode === 'join') badges.push(badge('正在回到路线', 'warn'));
+    badges.push(badge(auto.session.loop ? '循环' : '单程', 'info'));
+  } else {
+    badges.push(badge('未启动', 'muted'));
+    if (!route) badges.push(badge('没有路线', 'bad'));
+  }
+  stateEl.innerHTML = badges.join('');
+  const s = auto && auto.session;
+  $('autoPaceNow').textContent = s && s.speed > 0.05 ? formatPace(1000 / s.speed) : '--';
+  $('autoPaceAvg').textContent = s && s.traveled > 0.5 ? formatPace((s.elapsed / s.traveled) * 1000) : '--';
+  $('autoDistance').textContent = s ? (s.traveled >= 1000 ? (s.traveled / 1000).toFixed(2) + ' km' : Math.round(s.traveled) + ' m') : '--';
+  $('autoProgress').textContent = s && s.route.length > 0 ? Math.round((s.routeS / s.route.length) * 100) + '%' : '--';
+  $('autoOffset').textContent = s ? (s.offset > 0 ? s.offset.toFixed(1) + ' m' : '0 m') : '--';
+  $('autoSensors').textContent = s ? '模拟中' : '--';
+  if (s) {
+    $('autoHint').textContent = `路线 ${auto.routeName || '--'} / ${Math.round(s.route.length)} m，目标配速 ${formatPace(s.paceSec)}。`;
+    return;
+  }
+  if (autoMessage) {
+    $('autoHint').textContent = autoMessage;
+    return;
+  }
+  let length = 0;
+  if (route && window.AutoRun) {
+    try { length = new window.AutoRun.Route(route.points).length; } catch (e) {}
+  }
+  $('autoHint').textContent = route
+    ? `路线 ${route.name || route.id || '--'} / ${Math.round(length)} m，开始跑步后可自动跟随。`
+    : '当前没有可跟随的路线，请先在“设置”中选择阳光跑任务和路线。';
 }
 
 function showTab(name) {
@@ -1131,6 +1381,9 @@ function showStep(index) {
       if (step === 2) refreshRoute(true);
       if (step === 3) drawSensorCharts();
     });
+    if (step === 3 && (runActive || runPaused) && !currentAutoRoute()) {
+      loadAutoRoute().catch(() => {});
+    }
   }
   renderMpMessages();
 }
@@ -1229,13 +1482,15 @@ $('runTabs').addEventListener('click', (event) => {
   for (const b of document.querySelectorAll('#runTabs .sub-tab')) b.classList.toggle('active', b === btn);
   runTab = btn.dataset.runTab;
   $('runSimple').hidden = runTab !== 'simple';
+  $('runAuto').hidden = runTab !== 'auto';
   const placeholder = $('runTabPlaceholder');
-  placeholder.hidden = runTab === 'simple';
-  if (runTab !== 'simple') {
+  placeholder.hidden = runTab !== 'advanced';
+  if (runTab === 'advanced') {
     placeholder.textContent = TAB_NOTES[runTab] || '';
-    stopJoystick();
   }
+  if (runTab !== 'simple') stopJoystick();
   updateControls();
+  updateAutoUi();
 });
 
 const joystickEl = $('joystick');
@@ -1258,6 +1513,16 @@ $('routeSelect').addEventListener('change', () => {
 $('runMode').addEventListener('change', () => {
   if (tab === 'home' && step === 2) refreshRoute(true);
 });
+
+$('autoStartBtn').addEventListener('click', async () => {
+  try { await startAuto(); } catch (e) { notice(e.message, 'err'); }
+});
+$('autoStopBtn').addEventListener('click', () => {
+  stopAuto('已停止自动跟随');
+  notice('自动跟随已停止', 'ok');
+});
+for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter']) $(id).addEventListener('input', applyAutoSettings);
+$('autoLoop').addEventListener('change', applyAutoSettings);
 
 $('autoRefresh').addEventListener('change', () => {
   if ($('autoRefresh').checked) load(true);

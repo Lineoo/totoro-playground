@@ -164,6 +164,36 @@
                 <div id="joystickHint" class="hint">开始跑步后拖动摇杆，按跑步速度移动 GPS。</div>
               </div>
             </div>
+            <div id="runAuto" class="auto-panel" hidden>
+              <div class="row2">
+                <label>平均配速
+                  <span class="pace-input">
+                    <input id="autoPaceMin" type="number" min="2" max="20" step="1" value="5">
+                    <span>'</span>
+                    <input id="autoPaceSec" type="number" min="0" max="59" step="1" value="30">
+                    <span>"/km</span>
+                  </span>
+                </label>
+                <label>配速随机波动 ±%
+                  <input id="autoJitter" type="number" min="0" max="25" step="1" value="6">
+                </label>
+              </div>
+              <label class="check"><input id="autoLoop" type="checkbox" checked> 到路线终点后循环跟随</label>
+              <div id="autoState" class="badges auto-state"></div>
+              <div class="run-metrics auto-metrics">
+                <div class="metric"><span class="metric-label">瞬时配速</span><span id="autoPaceNow" class="metric-value">--</span></div>
+                <div class="metric"><span class="metric-label">自动平均配速</span><span id="autoPaceAvg" class="metric-value">--</span></div>
+                <div class="metric"><span class="metric-label">自动里程</span><span id="autoDistance" class="metric-value">--</span></div>
+                <div class="metric"><span class="metric-label">路线进度</span><span id="autoProgress" class="metric-value">--</span></div>
+                <div class="metric"><span class="metric-label">距路线</span><span id="autoOffset" class="metric-value">--</span></div>
+                <div class="metric"><span class="metric-label">传感器</span><span id="autoSensors" class="metric-value">--</span></div>
+              </div>
+              <p id="autoHint" class="hint auto-hint">开始跑步后可沿当前路线自动跟随。</p>
+              <div class="buttons">
+                <button id="autoStartBtn" type="button">开始自动跟随</button>
+                <button id="autoStopBtn" type="button" class="ghost">停止自动</button>
+              </div>
+            </div>
             <p id="runTabPlaceholder" class="muted" hidden></p>
           </div>
           <button id="runStopBtn" class="wide" data-action="stopRun" data-goto-step="4" disabled>结束并提交</button>
@@ -343,6 +373,7 @@
 </main>
 
 <script src="/leaflet/leaflet.js"></script>
+<script src="autorun.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

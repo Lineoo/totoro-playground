@@ -400,7 +400,10 @@ class Phone {
 
   async loadRoute(input) {
     this.syncRunning();
-    if (this.running) throw error('正在跑步，不能加载路线', 409);
+    if (this.running) {
+      if (!this.page) throw error('当前没有运行中的页面', 409);
+      return this.routeSnapshot();
+    }
     const o = input || {};
     const runType = o.runType === undefined || o.runType === null || o.runType === '' ? 0 : Number(o.runType);
     if (![0, 2, 3].includes(runType)) throw error('runType 只能是 0、2、3');

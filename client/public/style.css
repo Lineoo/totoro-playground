@@ -427,6 +427,13 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
 .joy-info { min-width: 0; }
 .joy-speed { font: 600 20px/1.2 var(--mono); }
 
+.auto-panel { padding: 2px 0; }
+.pace-input { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.pace-input input { width: 64px; }
+.auto-state { margin: 10px 0 8px; }
+.auto-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 8px; }
+.auto-hint { min-height: 36px; margin: 0 0 4px; }
+
 .wide {
   width: 100%;
   margin-top: 12px;
