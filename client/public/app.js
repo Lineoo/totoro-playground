@@ -1189,6 +1189,22 @@ function readAutoJitter() {
   return Math.max(0, Math.min(25, value)) / 100;
 }
 
+function readAutoDeviation() {
+  const value = Number($('autoDeviation').value);
+  if (!Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(100, value));
+}
+
+function readAutoStops() {
+  const every = Number($('autoStopEvery').value);
+  const duration = Number($('autoStopDuration').value);
+  if (!Number.isFinite(every) || !Number.isFinite(duration)) return null;
+  return {
+    every: Math.max(0, Math.min(3600, every)),
+    duration: Math.max(1, Math.min(300, duration)),
+  };
+}
+
 function currentAutoRoute() {
   if (routeData && Array.isArray(routeData.routes)) {
     const route = routeData.routes[Number(routeData.lineDefaultIndex) || 0];
@@ -1223,6 +1239,10 @@ function applyAutoSettings() {
   if (pace !== null) auto.session.setPace(pace);
   const jitter = readAutoJitter();
   if (jitter !== null) auto.session.setJitter(jitter);
+  const deviation = readAutoDeviation();
+  if (deviation !== null) auto.session.setDeviation(deviation);
+  const stops = readAutoStops();
+  if (stops) auto.session.setStops(stops.every, stops.duration);
   auto.session.setLoop($('autoLoop').checked);
   updateAutoUi();
 }
@@ -1246,6 +1266,10 @@ async function startAuto() {
   if (paceSec === null) throw new Error('配速需在 2\'00" 到 20\'00" 之间');
   const jitter = readAutoJitter();
   if (jitter === null) throw new Error('配速波动必须是数字');
+  const deviation = readAutoDeviation();
+  if (deviation === null) throw new Error('偏离幅度必须是数字');
+  const stops = readAutoStops();
+  if (!stops) throw new Error('停顿参数必须是数字');
   const location = shellState.location || {};
   if (!Number.isFinite(location.latitude) || !Number.isFinite(location.longitude) || (location.latitude === 0 && location.longitude === 0)) {
     throw new Error('当前没有可用定位');
@@ -1258,6 +1282,9 @@ async function startAuto() {
       longitude: location.longitude,
       paceSec,
       jitter,
+      deviation,
+      stopEvery: stops.every,
+      stopDuration: stops.duration,
       loop: $('autoLoop').checked,
     });
   } catch (e) {
@@ -1378,6 +1405,8 @@ function updateAutoUi() {
   if (auto) {
     badges.push(badge('自动跟随中', 'ok'));
     if (auto.session.mode === 'join') badges.push(badge('正在回到路线', 'warn'));
+    if (auto.session.stopRemaining > 0) badges.push(badge('突然停顿', 'warn'));
+    else if (auto.session.mode === 'follow' && auto.session.offset > 3) badges.push(badge('偏离路线', 'warn'));
     badges.push(badge(auto.session.loop ? '循环' : '单程', 'info'));
   } else {
     badges.push(badge('未启动', 'muted'));
@@ -1392,7 +1421,8 @@ function updateAutoUi() {
   $('autoOffset').textContent = s ? (s.offset > 0 ? s.offset.toFixed(1) + ' m' : '0 m') : '--';
   $('autoSensors').textContent = s ? '模拟中' : '--';
   if (s) {
-    $('autoHint').textContent = `路线 ${auto.routeName || '--'} / ${Math.round(s.route.length)} m，目标配速 ${formatPace(s.paceSec)}。`;
+    const stop = s.stopRemaining > 0 ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
+    $('autoHint').textContent = `路线 ${auto.routeName || '--'} / ${Math.round(s.route.length)} m，目标配速 ${formatPace(s.paceSec)}${stop}。`;
     return;
   }
   if (autoMessage) {
@@ -1601,7 +1631,7 @@ $('autoStopBtn').addEventListener('click', () => {
   stopAuto('已停止自动跟随');
   notice('自动跟随已停止', 'ok');
 });
-for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter']) $(id).addEventListener('input', applyAutoSettings);
+for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoDeviation', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
 $('autoLoop').addEventListener('change', applyAutoSettings);
 
 document.addEventListener('change', (event) => {

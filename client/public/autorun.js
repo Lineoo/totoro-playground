@@ -110,6 +110,9 @@
       this.route = o.route instanceof Route ? o.route : new Route(o.points || o.route);
       this.paceSec = clamp(Number(o.paceSec) || 330, 120, 1200);
       this.jitter = clamp(Number(o.jitter) || 0, 0, 0.25);
+      this.deviation = clamp(Number(o.deviation) || 0, 0, 100);
+      this.stopEvery = clamp(Number(o.stopEvery) || 0, 0, 3600);
+      this.stopDuration = clamp(Number(o.stopDuration) || 15, 1, 300);
       this.loop = o.loop !== false;
       this.latitude = Number.isFinite(Number(o.latitude)) ? Number(o.latitude) : this.route.points[0][0];
       this.longitude = Number.isFinite(Number(o.longitude)) ? Number(o.longitude) : this.route.points[0][1];
@@ -127,6 +130,11 @@
       this.speed = 0;
       this.heading = 0;
       this.offset = 0;
+      this.lateral = 0;
+      this.lateralTarget = 0;
+      this.lateralTimer = 0;
+      this.stopRemaining = 0;
+      this.stopAt = this.stopEvery > 0 ? this.drawStopDelay() : Infinity;
 
       const nearest = this.route.nearest(this.latitude, this.longitude);
       this.routeS = nearest.s;
@@ -156,6 +164,31 @@
       this.jitter = value;
       const limit = value * 2.5;
       this.fluct = clamp(this.fluct, -limit, limit);
+    }
+
+    setDeviation(meters) {
+      this.deviation = clamp(Number(meters) || 0, 0, 100);
+    }
+
+    setStops(every, duration) {
+      const interval = clamp(Number(every) || 0, 0, 3600);
+      const length = clamp(Number(duration) || 15, 1, 300);
+      this.stopEvery = interval;
+      this.stopDuration = length;
+      if (!interval) {
+        this.stopRemaining = 0;
+        this.stopAt = Infinity;
+      } else if (!Number.isFinite(this.stopAt)) {
+        this.stopAt = this.elapsed + this.drawStopDelay();
+      }
+    }
+
+    drawStopDelay() {
+      return Math.max(3, -Math.log(1 - Math.random()) * this.stopEvery);
+    }
+
+    drawStopDuration() {
+      return this.stopDuration * (0.5 + Math.random());
     }
 
     setLoop(loop) {
@@ -195,20 +228,34 @@
       const dt = clamp(Number(dtInput) || 0.05, 0.001, 1);
       this.elapsed += dt;
       const vTarget = 1000 / this.paceSec;
-      this.targetDistance += vTarget * dt;
-      if (this.jitter > 0) {
-        this.fluct += (-this.fluct / this.tau) * dt + this.jitter * Math.sqrt((2 * dt) / this.tau) * gauss();
-        const limit = this.jitter * 2.5;
-        this.fluct = clamp(this.fluct, -limit, limit);
-      } else {
-        this.fluct = 0;
+      if (this.stopEvery > 0) {
+        if (this.stopRemaining > 0) {
+          this.stopRemaining = Math.max(0, this.stopRemaining - dt);
+          if (this.stopRemaining === 0) this.stopAt = this.elapsed + this.drawStopDelay();
+        } else if (this.elapsed >= this.stopAt) {
+          this.stopRemaining = this.drawStopDuration();
+        }
       }
-      let speed = vTarget * (1 + this.fluct) + (this.targetDistance - this.traveled) / 20;
-      speed = clamp(speed, Math.max(0.4 * vTarget, 0.4), Math.min(2 * vTarget, 9));
+      const stopped = this.stopRemaining > 0;
+      let speed = 0;
+      if (!stopped) {
+        this.targetDistance += vTarget * dt;
+        if (this.jitter > 0) {
+          this.fluct += (-this.fluct / this.tau) * dt + this.jitter * Math.sqrt((2 * dt) / this.tau) * gauss();
+          const limit = this.jitter * 2.5;
+          this.fluct = clamp(this.fluct, -limit, limit);
+        } else {
+          this.fluct = 0;
+        }
+        speed = vTarget * (1 + this.fluct) + (this.targetDistance - this.traveled) / 20;
+        speed = clamp(speed, Math.max(0.4 * vTarget, 0.4), Math.min(2 * vTarget, 9));
+      }
       let moved = 0;
       let finished = false;
 
-      if (this.mode === 'join') {
+      if (stopped) {
+        // 停顿期间不计里程，恢复后不补跑丢失的时间
+      } else if (this.mode === 'join') {
         const remaining = distance(this.latitude, this.longitude, this.join.latitude, this.join.longitude);
         moved = Math.min(speed * dt, remaining);
         if (moved > 0) {
@@ -228,6 +275,7 @@
           this.routeS = this.join.s;
           this.mode = 'follow';
           this.join = null;
+          this.lateral = 0;
         }
         this.offset = Math.max(0, remaining - moved);
         this.traveled += moved;
@@ -258,13 +306,32 @@
           if (moved < speed * dt - 1e-6 || limit <= 1e-6) finished = true;
         }
         const point = route.pointAt(this.routeS);
-        this.latitude = point[0];
-        this.longitude = point[1];
-        this.offset = 0;
+        let lat = point[0];
+        let lng = point[1];
+        if (this.deviation > 0) {
+          this.lateralTimer -= dt;
+          if (this.lateralTimer <= 0) {
+            this.lateralTimer = 8 + Math.random() * 12;
+            this.lateralTarget = (Math.random() * 2 - 1) * this.deviation;
+          }
+        } else {
+          this.lateralTarget = 0;
+        }
+        const rate = this.deviation > 0 ? Math.max(1, this.deviation * 0.25) : 3;
+        this.lateral += clamp(this.lateralTarget - this.lateral, -rate * dt, rate * dt);
+        if (this.deviation <= 0 && Math.abs(this.lateral) < 0.05) this.lateral = 0;
+        if (this.lateral !== 0) {
+          const angle = this.routeHeading() + Math.PI / 2;
+          lat += (Math.cos(angle) * this.lateral) / 111320;
+          lng += (Math.sin(angle) * this.lateral) / (111320 * Math.cos(rad(lat)));
+        }
+        this.latitude = lat;
+        this.longitude = lng;
+        this.offset = Math.abs(this.lateral);
         this.traveled += moved;
       }
 
-      this.speed = dt > 0 ? moved / dt : 0;
+      this.speed = stopped ? 0 : dt > 0 ? moved / dt : 0;
       let heading = this.heading;
       if (this.mode === 'follow') heading = this.routeHeading();
       else if (this.join) heading = bearing(this.latitude, this.longitude, this.join.latitude, this.join.longitude);
@@ -286,6 +353,8 @@
         routeLength: this.route.length,
         offset: this.offset,
         mode: this.mode,
+        stopped,
+        stopRemaining: this.stopRemaining,
         finished,
         fluct: this.fluct,
         turnRate: this.turnRate,
@@ -295,9 +364,10 @@
     }
 
     updateSensors(dt) {
-      const speed = Math.max(0, this.speed);
-      const baseCadence = clamp(2.3 + speed * 0.16, 2.2, 3.6);
-      const baseAmp = clamp(0.35 + speed * 0.28, 0.3, 2.6);
+      const stopped = this.stopRemaining > 0;
+      const speed = stopped ? 0 : Math.max(0, this.speed);
+      const baseCadence = stopped ? 1.1 : clamp(2.3 + speed * 0.16, 2.2, 3.6);
+      const baseAmp = stopped ? 0.05 : clamp(0.35 + speed * 0.28, 0.3, 2.6);
       if (!this.cadence) {
         this.cadence = baseCadence;
         this.amp = baseAmp;
