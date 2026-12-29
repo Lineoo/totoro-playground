@@ -1,4 +1,5 @@
 # scripts/extract.py
 /app/
 /packages/
+/samples/
 node_modules/

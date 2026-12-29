@@ -139,6 +139,7 @@ token 失效或学校后端不对会在这里报错。
 | `xweb` | string | XWEB 版本号 |
 | `mmwebSdk` | string | MMWEBSDK 版本号 |
 | `mmwebId` | string | MMWEBID 编号，默认自动生成四位数 |
+| `netType` | string | 网络类型，如 `WIFI`、`4G`、`5G` |
 
 成功返回最新手机状态（同 `GET /state`），其中 `device` 和 `userAgent` 为更新后的值。空值返回 `400`。
 

@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { createWx, DEFAULT_BASE, clone } = require('./wx');
+const { createWx, wechatRequest, DEFAULT_BASE, clone } = require('./wx');
 const { MiniApp, resolveRoute } = require('./runtime');
 const scenario = require('./scenario');
 
@@ -10,16 +10,17 @@ const DEFAULT_DEVICE = {
   system: 'Android 14',
   platform: 'android',
   buildId: 'UKQ1.230804.001',
-  chromeVersion: '116.0.0.0',
-  xweb: '1160065',
-  mmwebSdk: '20231202',
+  chromeVersion: '146.0.7680.178',
+  xweb: '1460265',
+  mmwebSdk: '20251006',
   mmwebId: String(1000 + Math.floor(Math.random() * 9000)),
-  wechatVersion: '8.0.50',
-  wechatBuild: '2701',
-  wechatHex: '0x2800323B',
+  wechatVersion: '8.0.66',
+  wechatBuild: '2980',
+  wechatHex: '0x28004252',
   arch: 'arm64',
   abi: 'arm64',
   language: 'zh_CN',
+  netType: '4G',
 };
 
 function error(message, status) {
@@ -33,20 +34,16 @@ function isOk(data) {
   return code === '0' || code === '00' || status === '0' || status === '00';
 }
 
-async function fetchJson(url, options) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), (options && options.timeout) || 15000);
+async function fetchJson(url, options, userAgent) {
   try {
-    const res = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
-    const text = await res.text();
+    const res = await wechatRequest(url, Object.assign({}, options, { userAgent }));
+    const text = res.body.toString('utf8');
     let data = text;
     try { data = JSON.parse(text); } catch (e) {}
-    return { statusCode: res.status, data };
+    return { statusCode: res.statusCode, data };
   } catch (e) {
-    const cause = e && e.cause && (e.cause.code || e.cause.message);
+    const cause = e && (e.code || (e.cause && (e.cause.code || e.cause.message)));
     throw error('请求失败 ' + url + ': ' + (e && e.message || e) + (cause ? ' (' + cause + ')' : ''), 502);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -55,13 +52,13 @@ function normalizeBase(url) {
   return /^https?:\/\//i.test(s) ? s : '';
 }
 
-async function discoverBase(schoolCode) {
+async function discoverBase(schoolCode, userAgent) {
   const url = DEFAULT_BASE + '/wxapi/platform/active/getSunRunSchoolList';
   const res = await fetchJson(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json;charset=UTF-8' },
     body: JSON.stringify({}),
-  });
+  }, userAgent);
   if (res.statusCode < 200 || res.statusCode >= 300) throw error('学校列表 HTTP ' + res.statusCode, 502);
   const list = res.data && (res.data.body || res.data.obj || res.data.data);
   if (!Array.isArray(list)) throw error('学校列表响应格式异常', 502);
@@ -72,7 +69,7 @@ async function discoverBase(schoolCode) {
   return base;
 }
 
-async function fetchUserInfo(baseUrl, token) {
+async function fetchUserInfo(baseUrl, token, userAgent) {
   const url = baseUrl + '/wxxcx/platform/serverlist/GetStudentInfoByToken';
   const res = await fetchJson(url, {
     method: 'GET',
@@ -80,7 +77,7 @@ async function fetchUserInfo(baseUrl, token) {
       'content-type': 'application/json;charset=UTF-8',
       Authorization: 'Bearer ' + token,
     },
-  });
+  }, userAgent);
   if (res.statusCode < 200 || res.statusCode >= 300) {
     throw error('GetStudentInfoByToken HTTP ' + res.statusCode + '，token 可能失效', 502);
   }
@@ -226,19 +223,20 @@ class Phone {
       'AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/' + d.chromeVersion +
       ' Mobile Safari/537.36 XWEB/' + d.xweb + ' MMWEBSDK/' + d.mmwebSdk + ' MMWEBID/' + d.mmwebId +
       ' MicroMessenger/' + d.wechatVersion + '.' + d.wechatBuild + '(' + d.wechatHex + ')' +
-      ' WeChat/' + d.arch + ' Weixin NetType/WIFI Language/' + d.language + ' ABI/' + d.abi;
+      ' WeChat/' + d.arch + ' Weixin NetType/' + d.netType + ' Language/' + d.language + ' ABI/' + d.abi +
+      ' MiniProgramEnv/android';
   }
 
   setDevice(input) {
     const o = input || {};
     const updates = {};
-    for (const key of ['brand', 'model', 'system', 'buildId', 'xweb', 'mmwebSdk', 'mmwebId']) {
+    for (const key of ['brand', 'model', 'system', 'buildId', 'xweb', 'mmwebSdk', 'mmwebId', 'netType']) {
       if (o[key] === undefined) continue;
       const value = String(o[key]).trim();
       if (!value) throw error(key + ' 不能为空');
       updates[key] = value;
     }
-    if (Object.keys(updates).length === 0) throw error('至少提供 brand、model、system、buildId、xweb、mmwebSdk、mmwebId 之一');
+    if (Object.keys(updates).length === 0) throw error('至少提供 brand、model、system、buildId、xweb、mmwebSdk、mmwebId、netType 之一');
     Object.assign(this.device, updates);
     return this.snapshot();
   }
@@ -249,12 +247,12 @@ class Phone {
     if (!token) throw error('token 不能为空');
     const requestBase = normalizeBase(o.baseUrl);
     let baseUrl = requestBase || this.baseUrl;
-    if (!requestBase && o.schoolCode) baseUrl = await discoverBase(o.schoolCode);
+    if (!requestBase && o.schoolCode) baseUrl = await discoverBase(o.schoolCode, this.userAgent());
     let userInfo = o.userInfo;
     if (typeof userInfo === 'string') {
       try { userInfo = JSON.parse(userInfo); } catch (e) { throw error('userInfo 不是合法 JSON'); }
     }
-    if (!userInfo) userInfo = await fetchUserInfo(baseUrl, token);
+    if (!userInfo) userInfo = await fetchUserInfo(baseUrl, token, this.userAgent());
     if (!userInfo || typeof userInfo !== 'object') throw error('userInfo 必须是对象');
     if (!userInfo.snCode) throw error('学生信息里没有 snCode');
     this.baseUrl = baseUrl;

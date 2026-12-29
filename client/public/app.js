@@ -343,6 +343,7 @@ function renderState(state) {
       ['xweb', 'deviceXweb'],
       ['mmwebSdk', 'deviceMmwebSdk'],
       ['mmwebId', 'deviceMmwebId'],
+      ['netType', 'deviceNetType'],
     ]) {
       const el = $(id);
       if (el && document.activeElement !== el && dev[key] !== undefined) el.value = dev[key];
@@ -726,6 +727,7 @@ async function runAction(action) {
       ['xweb', 'deviceXweb'],
       ['mmwebSdk', 'deviceMmwebSdk'],
       ['mmwebId', 'deviceMmwebId'],
+      ['netType', 'deviceNetType'],
     ]) {
       const value = $(id).value.trim();
       if (value) body[key] = value;

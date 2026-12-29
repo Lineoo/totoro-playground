@@ -1,6 +1,12 @@
+const http = require('http');
+const https = require('https');
+const zlib = require('zlib');
+
 const DEFAULT_BASE = 'https://wxxcx.xtotoro.com';
 const PERIODIC = ['/getRunPointList', '/getRunPointListAbnormal', '/getCameraPolling'];
 const CAMERA_PATH = 'wxfile://tmp/camera.jpg';
+const REFERER = 'https://servicewechat.com/wx8e8598deed63f9b1/75/page-frame.html';
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 function clone(value) {
   if (value === undefined) return undefined;
@@ -13,6 +19,102 @@ function shortUrl(url) {
     return u.pathname + (u.search || '');
   } catch (e) {
     return url;
+  }
+}
+
+function mergeHeaders(base, extra) {
+  const out = {};
+  const names = new Map();
+  for (const [key, value] of Object.entries(base)) {
+    out[key] = value;
+    names.set(key.toLowerCase(), key);
+  }
+  for (const [key, value] of Object.entries(extra || {})) {
+    const prev = names.get(key.toLowerCase());
+    if (prev && prev !== key) delete out[prev];
+    out[key] = value;
+    names.set(key.toLowerCase(), key);
+  }
+  return out;
+}
+
+function wechatBaseHeaders(url, userAgent, extra) {
+  const target = new URL(url);
+  const base = {
+    'Accept-Encoding': 'gzip,compress,br,deflate',
+    Charset: 'utf-8',
+    'Content-Type': 'application/json',
+    'User-Agent': userAgent || '',
+  };
+  if (target.protocol === 'https:') base.Referer = REFERER;
+  return mergeHeaders(base, extra);
+}
+
+function decodeBody(buffer, encoding) {
+  const enc = String(encoding || '').split(',')[0].trim().toLowerCase();
+  if (!buffer.length || !enc || enc === 'identity') return Promise.resolve(buffer);
+  const done = (resolve, reject) => (err, data) => err ? reject(err) : resolve(data);
+  if (enc === 'gzip' || enc === 'x-gzip') return new Promise((resolve, reject) => zlib.gunzip(buffer, done(resolve, reject)));
+  if (enc === 'br') return new Promise((resolve, reject) => zlib.brotliDecompress(buffer, done(resolve, reject)));
+  if (enc === 'deflate') {
+    return new Promise((resolve, reject) => zlib.inflate(buffer, (err, data) => {
+      if (!err) return resolve(data);
+      zlib.inflateRaw(buffer, done(resolve, reject));
+    }));
+  }
+  return Promise.resolve(buffer);
+}
+
+function rawRequest(url, options, depth = 0) {
+  return new Promise((resolve, reject) => {
+    let target;
+    try { target = new URL(url); } catch (e) { return reject(e); }
+    const lib = target.protocol === 'https:' ? https : http;
+    const req = lib.request(target, {
+      method: options.method,
+      headers: options.headers,
+      signal: options.signal,
+    }, (res) => {
+      const location = res.headers.location;
+      if (REDIRECT_STATUS.has(res.statusCode) && location && depth < 10) {
+        res.resume();
+        const next = new URL(location, target).href;
+        const dropBody = res.statusCode === 303 ||
+          ((res.statusCode === 301 || res.statusCode === 302) && options.method === 'POST');
+        const headers = Object.assign({}, options.headers);
+        if (dropBody) delete headers['Content-Length'];
+        return rawRequest(next, {
+          method: dropBody ? 'GET' : options.method,
+          headers,
+          body: dropBody ? undefined : options.body,
+          signal: options.signal,
+        }, depth + 1).then(resolve, reject);
+      }
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => {
+        decodeBody(Buffer.concat(chunks), res.headers['content-encoding'])
+          .then((body) => resolve({ statusCode: res.statusCode, headers: res.headers, body }), reject);
+      });
+    });
+    req.on('error', reject);
+    if (options.body !== undefined) req.write(options.body);
+    req.end();
+  });
+}
+
+async function wechatRequest(url, options) {
+  const o = options || {};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), o.timeout || 15000);
+  try {
+    const body = o.body;
+    const headers = wechatBaseHeaders(url, o.userAgent, o.headers);
+    if (body !== undefined) headers['Content-Length'] = Buffer.byteLength(body);
+    return await rawRequest(url, { method: o.method || 'GET', headers, body, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -130,10 +232,6 @@ function createWx(options) {
       const o = opts || {};
       const url = String(o.url || '');
       const method = String(o.method || 'GET').toUpperCase();
-      const headers = Object.assign({
-        'User-Agent': userAgent(),
-        Referer: 'https://servicewechat.com/wx8e8598deed63f9b1/75/page-frame.html',
-      }, o.header || {});
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Number(o.timeout) || 15000);
       const body = (method === 'GET' || method === 'HEAD')
@@ -144,12 +242,16 @@ function createWx(options) {
       const quiet = isPeriodic(url) && !verbose;
       if (!quiet) log(`[net] ${method} ${shortUrl(url)}`);
       Promise.resolve()
-        .then(() => fetch(url, { method, headers, body, signal: controller.signal }))
+        .then(() => {
+          const headers = wechatBaseHeaders(url, userAgent(), o.header);
+          if (body !== undefined) headers['Content-Length'] = Buffer.byteLength(body);
+          return rawRequest(url, { method, headers, body, signal: controller.signal });
+        })
         .then(async (res) => {
-          const text = await res.text();
+          const text = res.body.toString('utf8');
           let data = text;
           try { data = JSON.parse(text); } catch (e) {}
-          info.status = res.status;
+          info.status = res.statusCode;
           info.data = data;
           requests.push(info);
           if (requests.length > 500) requests.splice(0, requests.length - 500);
@@ -157,12 +259,12 @@ function createWx(options) {
             const tag = data && (data.code !== undefined || data.status !== undefined)
               ? ` code=${data.code !== undefined ? data.code : ''} status=${data.status !== undefined ? data.status : ''}`
               : '';
-            log(`[net] <- ${res.status} ${shortUrl(url)}${tag}`);
+            log(`[net] <- ${res.statusCode} ${shortUrl(url)}${tag}`);
           }
           if (verbose) debug('[net:data]', shortUrl(url), JSON.stringify(data).slice(0, 800));
           clearTimeout(timer);
-          try { if (typeof o.success === 'function') o.success({ statusCode: res.status, data, header: res.headers }); } catch (e) { logger.error && logger.error('[request:success]', e); }
-          try { if (typeof o.complete === 'function') o.complete({ statusCode: res.status, data, header: res.headers }); } catch (e) { logger.error && logger.error('[request:complete]', e); }
+          try { if (typeof o.success === 'function') o.success({ statusCode: res.statusCode, data, header: res.headers }); } catch (e) { logger.error && logger.error('[request:success]', e); }
+          try { if (typeof o.complete === 'function') o.complete({ statusCode: res.statusCode, data, header: res.headers }); } catch (e) { logger.error && logger.error('[request:complete]', e); }
           state.pending--;
         })
         .catch((err) => {
@@ -557,4 +659,4 @@ function createWx(options) {
   return { wx, storage, state, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, pending, baseUrl, locationHandlers };
 }
 
-module.exports = { createWx, DEFAULT_BASE, clone, CAMERA_PATH };
+module.exports = { createWx, wechatRequest, DEFAULT_BASE, clone, CAMERA_PATH };
