@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { createWx, wechatRequest, DEFAULT_BASE, clone } = require('./wx');
+const { createWx, wechatRequest, DEFAULT_BASE, DEFAULT_LOCATION, clone } = require('./wx');
 const { MiniApp, resolveRoute } = require('./runtime');
 const scenario = require('./scenario');
 const { AutoRun } = require('./autorun');
@@ -155,7 +155,7 @@ class Phone {
     this.runtime = createWx({
       storage: scenario.initialStorage(),
       baseUrl: this.baseUrl,
-      initialLocation: { latitude: 0, longitude: 0, accuracy: 10, speed: 0 },
+      initialLocation: clone(DEFAULT_LOCATION),
       logger: this.logger,
       verbose: this.verbose,
       modalDecider: scenario.modalDecider,

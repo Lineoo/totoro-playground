@@ -55,13 +55,10 @@
   <section class="step" data-step="0">
     <div class="center-card">
       <h2>启动 Shell</h2>
-      <p class="hint">启动环境模拟服务后再继续登录。浏览器里保存的设备特征和定位可以在启动时注入。</p>
       <div id="stepShellState" class="login-state"><span class="muted">读取中...</span></div>
       <div id="savedPhone" class="saved-phone"></div>
       <div class="buttons center">
         <button id="stepShellBtn" class="wide" disabled>启动</button>
-        <button id="stepShellEmptyBtn" class="ghost" hidden>从空设备启动</button>
-        <button id="stepShellStopBtn" class="ghost" data-op="stop" data-service="shell" hidden>停止 Shell</button>
       </div>
     </div>
   </section>
@@ -102,7 +99,7 @@
       <aside class="run-side">
         <section class="panel">
           <h2>设置位置</h2>
-          <p class="hint">用浏览器定位，或直接点击左侧地图选择位置，都会把 GPS 发送给 shell。</p>
+          <p id="locationHint" class="hint">用浏览器定位，或直接点击左侧地图选择位置，都会把 GPS 发送给 shell。</p>
           <button id="browserLocateBtn" class="wide" data-action="browserLocation">浏览器定位</button>
         </section>
         <section class="panel">

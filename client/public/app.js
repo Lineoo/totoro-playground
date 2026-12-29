@@ -1,7 +1,17 @@
 const $ = (id) => document.getElementById(id);
 const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' };
 const PHONE_KEY = 'totoro-playground.phone';
-const DEVICE_KEYS = ['brand', 'model', 'system', 'buildId', 'xweb', 'mmwebSdk', 'mmwebId', 'netType'];
+const UA_FIELDS = [
+  ['brand', '品牌', 'Xiaomi'],
+  ['model', '型号', 'Xiaomi 14'],
+  ['system', '系统', 'Android 14'],
+  ['buildId', 'Build', 'UKQ1.230804.001'],
+  ['xweb', 'XWEB', '1460265'],
+  ['mmwebSdk', 'MMWEBSDK', '20251006'],
+  ['mmwebId', 'MMWEBID', ''],
+  ['netType', 'NetType', '4G'],
+];
+const DEVICE_KEYS = UA_FIELDS.map(([key]) => key);
 const LOCATION_KEYS = ['latitude', 'longitude', 'accuracy', 'speed', 'altitude'];
 
 let lastState = '';
@@ -56,6 +66,7 @@ let lastSensorSampleAt = 0;
 let savedPhone = null;
 let savedPhoneHtml = '';
 let startBusy = false;
+let uaDefaults = null;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mono = (v) => `<code>${esc(v)}</code>`;
@@ -157,6 +168,26 @@ function normalizeDevice(value) {
   return out;
 }
 
+function getUaDefaults() {
+  if (!uaDefaults) {
+    uaDefaults = {};
+    for (const [key, , value] of UA_FIELDS) uaDefaults[key] = value;
+    uaDefaults.mmwebId = String(1000 + Math.floor(Math.random() * 9000));
+  }
+  return uaDefaults;
+}
+
+function readUaForm() {
+  const device = {};
+  for (const [key] of UA_FIELDS) {
+    const el = $('ua-' + key);
+    if (!el) continue;
+    const value = el.value.trim();
+    if (value) device[key] = value;
+  }
+  return normalizeDevice(device);
+}
+
 function normalizeLocation(value) {
   if (!value || typeof value !== 'object') return null;
   const latitude = Number(value.latitude);
@@ -208,10 +239,14 @@ function savePhonePart(kind, value) {
 function renderSavedPhone() {
   const box = $('savedPhone');
   if (!box) return;
-  const running = !!(shellSvc && shellSvc.running);
   let html;
   if (!savedPhone) {
-    html = '<p class="saved-empty">浏览器里还没有保存的设备特征和定位。成功应用设备或定位后会自动保存。</p>';
+    const defaults = getUaDefaults();
+    const fields = UA_FIELDS
+      .map(([key, label]) => `<label>${esc(label)}<input id="ua-${key}" type="text" value="${esc(defaults[key] || '')}" autocomplete="off"></label>`)
+      .join('');
+    html = `<div class="saved-head"><strong>UA 配置</strong></div>
+      <div class="ua-config"><div class="row2">${fields}</div></div>`;
   } else {
     const device = DEVICE_KEYS
       .filter((key) => savedPhone.device && savedPhone.device[key] !== undefined)
@@ -220,18 +255,16 @@ function renderSavedPhone() {
     const location = savedPhone.location
       ? LOCATION_KEYS.map((key) => key + '=' + savedPhone.location[key]).join(' ')
       : '';
-    const hint = startBusy
-      ? '正在启动 Shell 并注入保存的内容...'
-      : running
-        ? 'Shell 正在运行。停止后重新启动才会注入保存的内容。'
-        : '点击“启动并恢复”后会注入以上内容；“从空设备启动”不会注入。';
-    const savedAt = savedPhone.savedAt ? `<span class="muted">保存于 ${esc(fmtTime(savedPhone.savedAt))}</span>` : '';
-    html = `<div class="saved-head"><strong>浏览器中保存的手机状态</strong>${savedAt}</div>
+    const savedAt = savedPhone.savedAt ? `<span class="muted saved-at">保存于 ${esc(fmtTime(savedPhone.savedAt))}</span>` : '';
+    html = `<div class="saved-head">
+        <strong>浏览器中保存的手机状态</strong>
+        <button class="ghost mini" type="button" data-clear-phone>清除</button>
+        ${savedAt}
+      </div>
       <dl class="kv">
         <dt>设备特征</dt><dd><code>${esc(device || '未保存')}</code></dd>
         <dt>GPS 定位</dt><dd><code>${esc(location || '未保存')}</code></dd>
-      </dl>
-      <div class="saved-foot"><span class="muted">${esc(hint)}</span><button class="ghost" type="button" data-clear-phone>清除</button></div>`;
+      </dl>`;
   }
   if (html === savedPhoneHtml) return;
   savedPhoneHtml = html;
@@ -868,6 +901,7 @@ async function runAction(action) {
     return { path: '/location', body, done: '定位已注入' };
   }
   if (action === 'browserLocation') {
+    if (isRunningMode()) throw new Error('跑步模式下不能修改位置');
     if (!navigator.geolocation) throw new Error('浏览器不支持地理位置');
     const position = await new Promise((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(resolve, (err) => {
@@ -930,6 +964,7 @@ async function runAction(action) {
 
 function updateControls() {
   const inRun = runActive || runPaused;
+  const locked = isRunningMode();
   const autoOn = autorunRunning();
   $('startRunBtn').textContent = inRun ? '继续跑步' : '开始跑步';
   $('startRunBtn').disabled = !shellConnected || !loggedIn;
@@ -953,36 +988,34 @@ function updateControls() {
   else if (autoOn && joy.active) stopJoystick();
   else if (!joy.active) updateJoystickInfo();
   if (!autoOn) releaseEntropySticks();
+  $('browserLocateBtn').disabled = !shellConnected || locked;
+  $('locationHint').textContent = locked
+    ? '跑步模式下不能修改位置。'
+    : '用浏览器定位，或直接点击左侧地图选择位置，都会把 GPS 发送给 shell。';
   renderStatus();
+}
+
+function isRunningMode() {
+  return runActive || runPaused || runStopping;
 }
 
 function updateStartStep() {
   const btn = $('stepShellBtn');
-  const empty = $('stepShellEmptyBtn');
-  const stop = $('stepShellStopBtn');
   renderSavedPhone();
   const s = shellSvc;
   if (!s) {
     btn.textContent = '启动';
     btn.disabled = true;
-    empty.hidden = true;
-    stop.hidden = true;
     $('stepShellState').innerHTML = '<span class="muted">读取中...</span>';
     return;
   }
   const running = s.running;
   if (running) {
-    btn.textContent = startBusy ? '启动中...' : '继续';
-    btn.disabled = startBusy;
-    empty.hidden = true;
-    stop.hidden = false;
-    stop.disabled = startBusy || !s.owned;
+    btn.textContent = startBusy ? '启动中...' : '停止';
+    btn.disabled = startBusy || !s.owned;
   } else {
-    btn.textContent = startBusy ? '启动中...' : (savedPhone ? '启动并恢复' : '启动');
+    btn.textContent = startBusy ? '启动中...' : '启动';
     btn.disabled = startBusy || !s.local;
-    empty.hidden = !savedPhone || startBusy;
-    empty.disabled = startBusy || !s.local;
-    stop.hidden = true;
   }
   const state = running
     ? badge(s.owned ? '运行中' : '运行中（外部）', s.owned ? 'ok' : 'info')
@@ -990,30 +1023,34 @@ function updateStartStep() {
   $('stepShellState').innerHTML = state + (s.pid ? ' <span class="muted">PID ' + esc(s.pid) + '</span>' : '') + ' ' + mono(s.url);
 }
 
-async function applySavedPhone() {
+async function applyStartupPhone() {
+  const fromForm = !savedPhone;
+  const device = fromForm ? readUaForm() : (savedPhone.device || {});
+  const location = fromForm ? null : savedPhone.location;
   const restored = [];
-  if (savedPhone && Object.keys(savedPhone.device || {}).length) {
+  if (Object.keys(device).length) {
     const result = await api('/api/shell/device', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(savedPhone.device),
+      body: JSON.stringify(device),
     });
     renderState(result);
+    if (fromForm) savePhonePart('device', result.device);
     restored.push('设备特征');
   }
-  if (savedPhone && savedPhone.location) {
+  if (location) {
     const result = await api('/api/shell/location', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(savedPhone.location),
+      body: JSON.stringify(location),
     });
     renderState(result);
     restored.push('定位');
   }
-  return restored;
+  return { fromForm, restored };
 }
 
-async function startShell(restore) {
+async function startShell() {
   if (startBusy || !shellSvc) return;
   startBusy = true;
   updateStartStep();
@@ -1022,17 +1059,18 @@ async function startShell(restore) {
     if (!shellSvc.running) {
       await api('/api/services/shell/start', { method: 'POST' });
     }
-    let restored = [];
-    if (restore && savedPhone) {
-      try {
-        restored = await applySavedPhone();
-      } catch (e) {
-        throw new Error('Shell 已启动，但恢复失败：' + e.message);
-      }
+    let outcome;
+    try {
+      outcome = await applyStartupPhone();
+    } catch (e) {
+      throw new Error('Shell 已启动，但注入失败：' + e.message);
     }
     await load(true);
-    if (restored.length) notice('已恢复' + restored.join('和'), 'ok');
-    else notice(savedPhone && !restore ? 'Shell 已以空设备启动' : 'Shell 已启动', 'ok');
+    if (outcome.restored.length) {
+      notice(outcome.fromForm ? '已保存并注入 UA 配置' : '已恢复' + outcome.restored.join('和'), 'ok');
+    } else {
+      notice('Shell 已启动', 'ok');
+    }
     showStep(1);
   } catch (e) {
     notice(e.message, 'err');
@@ -1040,6 +1078,22 @@ async function startShell(restore) {
     await load(true).catch(() => {});
   } finally {
     startBusy = false;
+    updateStartStep();
+    updateControls();
+  }
+}
+
+async function stopShell() {
+  const btn = $('stepShellBtn');
+  btn.disabled = true;
+  try {
+    await api('/api/services/shell/stop', { method: 'POST' });
+    notice('已停止 shell', 'ok');
+    await load(true);
+  } catch (e) {
+    notice(e.message, 'err');
+    await refreshServices().catch(() => {});
+  } finally {
     updateStartStep();
     updateControls();
   }
@@ -1086,7 +1140,7 @@ function ensureMap() {
     locate.addTo(mapView);
     mapView.on('zoomend', updateMapInfo);
     mapView.on('click', (event) => {
-      if (tab !== 'home' || step !== 2) return;
+      if (tab !== 'home' || isRunningMode()) return;
       setLocationFromMap(event.latlng.lat, event.latlng.lng);
     });
   }
@@ -1198,6 +1252,7 @@ async function refreshRoute(fit) {
 }
 
 async function setLocationFromMap(latitude, longitude) {
+  if (isRunningMode()) return;
   try {
     const result = await api('/api/shell/location', {
       method: 'POST',
@@ -1746,13 +1801,11 @@ document.addEventListener('click', async (event) => {
 
 $('stepShellBtn').addEventListener('click', () => {
   if (shellSvc && shellSvc.running) {
-    showStep(1);
+    stopShell();
     return;
   }
-  startShell(!!savedPhone);
+  startShell();
 });
-
-$('stepShellEmptyBtn').addEventListener('click', () => startShell(false));
 
 $('savedPhone').addEventListener('click', (event) => {
   if (!event.target.closest('[data-clear-phone]') || !savedPhone) return;

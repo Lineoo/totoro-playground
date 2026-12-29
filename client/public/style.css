@@ -239,6 +239,7 @@ button:hover { filter: brightness(1.05); }
 button:disabled { opacity: 0.55; cursor: default; }
 button.ghost { background: transparent; color: var(--accent); }
 button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
+button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius: 6px; }
 
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .hint { margin: -2px 0 10px; font-size: 12px; color: var(--muted); }
@@ -388,12 +389,11 @@ button.danger { background: #fff; color: var(--bad); border-color: #e3b1a9; }
   text-align: left;
   font-size: 12px;
 }
-.saved-empty { margin: 0; color: var(--muted); }
-.saved-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin-bottom: 8px; }
+.saved-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 8px; }
+.saved-head .saved-at { margin-left: auto; }
 .saved-phone .kv { grid-template-columns: 64px minmax(0, 1fr); gap: 4px 8px; font-size: 12px; }
 .saved-phone code { display: block; }
-.saved-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 8px; line-height: 1.45; }
-.saved-foot button { flex: none; }
+.ua-config label { margin-bottom: 8px; }
 .placeholder-note {
   margin-top: 14px;
   padding: 26px 12px;

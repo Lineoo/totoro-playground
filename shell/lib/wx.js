@@ -3,6 +3,7 @@ const https = require('https');
 const zlib = require('zlib');
 
 const DEFAULT_BASE = 'https://wxxcx.xtotoro.com';
+const DEFAULT_LOCATION = { latitude: 32, longitude: 118, accuracy: 10, speed: 0, altitude: 0 };
 const PERIODIC = ['/getRunPointList', '/getRunPointListAbnormal', '/getCameraPolling'];
 const CAMERA_PATH = 'wxfile://tmp/camera.jpg';
 const PLACEHOLDER_PATH = 'wxfile://tmp/placeholder.svg';
@@ -169,7 +170,7 @@ function createWx(options) {
   const accelHandlers = [];
   const gyroHandlers = [];
   const state = {
-    location: opt.initialLocation || { latitude: 0, longitude: 0, accuracy: 10 },
+    location: opt.initialLocation || clone(DEFAULT_LOCATION),
     camera: null,
     pending: 0,
     loginTried: false,
@@ -791,4 +792,4 @@ function createWx(options) {
   return { wx, storage, state, requests, events, emitLocation, emitAccelerometer, emitGyroscope, setCamera, setScan, pending, baseUrl, locationHandlers };
 }
 
-module.exports = { createWx, wechatRequest, DEFAULT_BASE, clone, CAMERA_PATH };
+module.exports = { createWx, wechatRequest, DEFAULT_BASE, DEFAULT_LOCATION, clone, CAMERA_PATH };
