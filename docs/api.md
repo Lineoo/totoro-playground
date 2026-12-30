@@ -17,6 +17,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `token` | string | 当前 token |
 | `userInfo` | object \| null | 学生信息 |
 | `device` | object | 模拟设备，含 `brand`、`model`、`system`、`buildId` 等 |
+| `deviceDefault` | boolean | 是否仍在使用 shell 内置的默认设备特征，`POST /device` 后为 `false` |
 | `userAgent` | string | 当前请求使用的 UA，由 `device` 生成 |
 | `location` | object | GPS，含 `latitude`、`longitude`、`accuracy`、`speed`、`altitude` |
 | `accelerometer` | object | 最近一次加速度 `{ x, y, z }`，默认 `{ x: 0.1, y: 0.2, z: 9.8 }` |
@@ -171,7 +172,7 @@ token 失效或学校后端不对会在这里报错。
 | `language` | string | 系统语言，如 `zh_CN` |
 | `netType` | string | 网络类型，如 `WIFI`、`4G`、`5G` |
 
-成功返回最新手机状态（同 `GET /state`），其中 `device` 和 `userAgent` 为更新后的值。空值返回 `400`。
+成功返回最新手机状态（同 `GET /state`），其中 `device` 和 `userAgent` 为更新后的值，`deviceDefault` 变为 `false`。空值返回 `400`。
 
 ### POST `/logout`
 

@@ -189,6 +189,7 @@ function renderStatus() {
     if (runActive) items.push(['warn', '跑步中']);
     else if (runPaused) items.push(['warn', '跑步暂停']);
     if (autorunRunning()) items.push(['ok', '自动跑']);
+    if (shellState && shellState.deviceDefault) items.push(['warn', '默认特征']);
     const push = shellState && shellState.sensorPush;
     if (push && !push.enabled) items.push(['warn', '传感器推送关闭']);
     else if (push) {

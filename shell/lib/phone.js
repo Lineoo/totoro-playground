@@ -144,6 +144,7 @@ class Phone {
     this.stateRevision = 0;
     this.baseUrl = DEFAULT_BASE;
     this.device = Object.assign({}, DEFAULT_DEVICE);
+    this.deviceDefault = true;
     this.page = null;
     this.running = false;
     this.sensorPush = clone(DEFAULT_SENSOR_PUSH);
@@ -253,6 +254,7 @@ class Phone {
     }
     if (Object.keys(updates).length === 0) throw error('至少提供 ' + keys.join('、') + ' 之一');
     Object.assign(this.device, updates);
+    this.deviceDefault = false;
     return this.snapshot();
   }
 
@@ -624,6 +626,7 @@ class Phone {
       token: this.runtime.storage.get('token') || '',
       userInfo: this.runtime.storage.get('userInfo') || null,
       device: clone(this.device),
+      deviceDefault: this.deviceDefault,
       userAgent: this.userAgent(),
       location: clone(this.runtime.state.location),
       accelerometer: clone(this.accelerometer),

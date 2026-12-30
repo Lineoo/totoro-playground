@@ -66,6 +66,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 ### 系统与设备
 
 - **已实现**：`getSystemInfoSync`、`getSystemInfo`、`nextTick`、`canIUse`
+- 设备信息由 `/device` 注入，未注入时使用 shell 内置的默认设备特征；`/state` 的 `deviceDefault` 会反馈当前是否仍在使用默认特征。
 - **部分**：`getSetting` / `openSetting` 返回固定授权状态；`createSelectorQuery` 返回固定矩形；`setScreenBrightness` / `getScreenBrightness`、`setKeepScreenOn`、`vibrateShort` / `vibrateLong` 只记录或返回固定值
 - **桩**：`createAnimation`、`createCanvasContext`、`getUpdateManager`
 - **未实现**：设备方向、窗口尺寸变化、剪贴板等
