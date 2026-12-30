@@ -473,22 +473,66 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
 .map-panel { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .map-wrap { position: relative; z-index: 0; isolation: isolate; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .map-slot { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.map-stage { position: relative; flex: 1; display: flex; min-height: 0; }
 .map { flex: 1; height: 100%; min-height: 560px; background: #e8e4da; }
 .map-info {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  z-index: 800;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: rgba(36, 48, 59, 0.72);
-  color: #fff;
+  margin-left: auto;
+  color: var(--muted);
   font: 11px/1.5 var(--mono);
-  pointer-events: none;
+  white-space: nowrap;
 }
 .leaflet-container { font: inherit; background: #e8e4da; }
 .leaflet-control-layers { font-size: 12px; }
 .leaflet-bar a.map-locate-link { width: auto; padding: 0 8px; }
+.map-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  background: #faf7f0;
+}
+.map-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.map-tool svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-tool:hover:not(:disabled) { border-color: var(--accent); }
+.map-tool.active { border-color: var(--accent); background: #e9f5ea; color: #066b32; }
+.map-tool:disabled { opacity: 0.45; cursor: not-allowed; }
+.map-tool-sep { width: 1px; height: 20px; margin: 0 2px; background: var(--line); }
+.guide-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #e74c3c;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  font: 600 11px/1 var(--mono);
+}
 
 .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .chart-head { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; }
@@ -554,7 +598,6 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
   z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   padding-left: 12px;
   max-width: calc(100vw - 32px);
   transform: translateX(-100%);
@@ -563,14 +606,33 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
 }
 .mini-panel.open { transform: none; visibility: visible; }
 .mini-head {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-right: 8px;
-  font-size: 12px;
-  color: var(--muted);
+  justify-content: center;
+  min-height: 38px;
+  margin-bottom: -8px;
+  padding: 6px 60px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--panel);
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: var(--ink);
 }
-.mini-head button { padding: 3px 10px; }
+.mini-head button {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  padding: 3px 12px;
+  border-color: var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 12px;
+}
 .mini-toggle {
   position: fixed;
   left: 0;
@@ -591,16 +653,15 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
   width: 410px;
   height: 864px;
   padding: 10px;
-  border-radius: 48px;
+  border-radius: 16px;
   background: #14161a;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
 }
 .miniapp-phone iframe {
   display: block;
   width: 390px;
   height: 844px;
   border: 0;
-  border-radius: 38px;
+  border-radius: 6px;
   background: #fff;
 }
 

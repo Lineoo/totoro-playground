@@ -5,13 +5,22 @@ const UA_FIELDS = [
   ['brand', '品牌', 'Xiaomi'],
   ['model', '型号', 'Xiaomi 14'],
   ['system', '系统', 'Android 14'],
+  ['platform', '平台', 'android'],
   ['buildId', 'Build', 'UKQ1.230804.001'],
+  ['chromeVersion', 'Chrome 版本', '146.0.7680.178'],
   ['xweb', 'XWEB', '1460265'],
   ['mmwebSdk', 'MMWEBSDK', '20251006'],
   ['mmwebId', 'MMWEBID', ''],
+  ['wechatVersion', '微信版本', '8.0.66'],
+  ['wechatBuild', '微信 Build', '2980'],
+  ['wechatHex', '微信 Hex', '0x28004252'],
+  ['arch', '架构', 'arm64'],
+  ['abi', 'ABI', 'arm64'],
+  ['language', '语言', 'zh_CN'],
   ['netType', 'NetType', '4G'],
 ];
 const DEVICE_KEYS = UA_FIELDS.map(([key]) => key);
+const deviceFieldId = (key) => 'device' + key.charAt(0).toUpperCase() + key.slice(1);
 const LOCATION_KEYS = ['latitude', 'longitude', 'accuracy', 'speed', 'altitude'];
 
 let lastState = '';
@@ -33,6 +42,8 @@ let runPaused = false;
 let runStopping = false;
 let shellState = null;
 let autoConfigTimer = null;
+let autoConfigSeq = 0;
+let autoConfigPending = 0;
 let webConnected = true;
 let shellConnected = false;
 let loggedIn = false;
@@ -40,9 +51,29 @@ let shellSvc = null;
 let backendSvc = null;
 let mapView = null;
 let mapMarker = null;
+let mapResizeObserver = null;
 let mapLoc = null;
 let routeLayer = null;
-let autoTrailLayer = null;
+let autoPathLine = null;
+let autoPathStart = null;
+let autoPathKey = '';
+let autoFollowLine = null;
+let autoFollowKey = '';
+let snake = null;
+let localRouteKey = '';
+let localFollowPath = [];
+let localPathVersion = 0;
+let autoPathTimer = null;
+let autoPathSending = false;
+let autoPathDirty = false;
+let autoForceTimer = null;
+let guideLayer = null;
+let guideLayerKey = '';
+let guideDragIndex = -1;
+let mapTool = 'drag';
+let mapFollow = true;
+let stateInstance = '';
+let stateRevision = -1;
 let routeLoading = false;
 let routeQueued = false;
 let routeData = null;
@@ -61,6 +92,7 @@ const sensorHistory = { accelerometer: [], gyroscope: [] };
 let lastSensorSampleAt = 0;
 let savedPhone = null;
 let savedPhoneHtml = '';
+let deviceFormDirty = false;
 let startBusy = false;
 let uaDefaults = null;
 
@@ -164,6 +196,72 @@ function normalizeDevice(value) {
   return out;
 }
 
+function parseWechatUa(text) {
+  const ua = String(text || '');
+  const out = {};
+  if (!ua.trim()) return out;
+  const paren = ua.match(/\(([^)]*)\)/);
+  if (paren) {
+    const parts = paren[1].split(';').map((part) => part.trim()).filter(Boolean);
+    const android = parts.find((part) => /^Android\b/i.test(part));
+    if (android) {
+      out.system = android;
+      out.platform = 'android';
+    } else if (/iPhone|iPad|iPod/i.test(paren[1])) {
+      const ios = paren[1].match(/(?:CPU )?(?:iPhone )?OS ([^;)]+)/i);
+      out.platform = 'ios';
+      if (ios) out.system = 'iOS ' + ios[1].replace(/_/g, '.');
+    }
+    for (const part of parts) {
+      const build = part.match(/^(.+?)\s+Build\/(.+)$/i);
+      if (build) {
+        out.model = build[1].trim();
+        out.buildId = build[2].trim();
+        break;
+      }
+    }
+    if (!out.model) {
+      const index = parts.findIndex((part) => /^Android\b/i.test(part));
+      if (index >= 0 && parts[index + 1] && !/^wv$/i.test(parts[index + 1]) && !/^Build\//i.test(parts[index + 1])) out.model = parts[index + 1];
+    }
+  }
+  const put = (key, regex) => {
+    const match = ua.match(regex);
+    if (match && match[1]) out[key] = match[1].trim();
+  };
+  put('chromeVersion', /\bChrome\/([\d.]+)/);
+  put('xweb', /\bXWEB\/([^\s;]+)/);
+  put('mmwebSdk', /\bMMWEBSDK\/([^\s;]+)/);
+  put('mmwebId', /\bMMWEBID\/([^\s;]+)/);
+  const wechat = ua.match(/MicroMessenger\/([0-9.]+)\.(\d+)\((0x[0-9a-fA-F]+)\)/);
+  if (wechat) {
+    out.wechatVersion = wechat[1];
+    out.wechatBuild = wechat[2];
+    out.wechatHex = wechat[3];
+  } else {
+    put('wechatVersion', /MicroMessenger\/([0-9.]+)/);
+  }
+  put('arch', /\bWeChat\/([^\s;]+)/);
+  put('abi', /\bABI\/([^\s;]+)/);
+  put('language', /\bLanguage\/([^\s;]+)/);
+  put('netType', /\bNetType\/([^\s;]+)/);
+  if (out.model) {
+    const brands = ['Xiaomi', 'Redmi', 'HONOR', 'Huawei', 'OPPO', 'vivo', 'OnePlus', 'realme', 'Samsung', 'Google', 'Meizu', 'Lenovo', 'Motorola', 'Nokia', 'Sony', 'Nothing'];
+    const lower = out.model.toLowerCase();
+    const hit = brands.find((brand) => lower === brand.toLowerCase() || lower.startsWith(brand.toLowerCase() + ' '));
+    if (hit) out.brand = hit;
+  }
+  return out;
+}
+
+function fillUaFields(device, idFor) {
+  for (const [key] of UA_FIELDS) {
+    if (device[key] === undefined) continue;
+    const el = $(idFor(key));
+    if (el) el.value = device[key];
+  }
+}
+
 function getUaDefaults() {
   if (!uaDefaults) {
     uaDefaults = {};
@@ -173,15 +271,39 @@ function getUaDefaults() {
   return uaDefaults;
 }
 
-function readUaForm() {
+function buildUserAgent(device) {
+  const d = Object.assign({}, getUaDefaults(), device || {});
+  return 'Mozilla/5.0 (Linux; ' + d.system + '; ' + d.model + ' Build/' + d.buildId + '; wv) ' +
+    'AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/' + d.chromeVersion +
+    ' Mobile Safari/537.36 XWEB/' + d.xweb + ' MMWEBSDK/' + d.mmwebSdk + ' MMWEBID/' + d.mmwebId +
+    ' MicroMessenger/' + d.wechatVersion + '.' + d.wechatBuild + '(' + d.wechatHex + ')' +
+    ' WeChat/' + d.arch + ' Weixin NetType/' + d.netType + ' Language/' + d.language + ' ABI/' + d.abi +
+    ' MiniProgramEnv/android';
+}
+
+function readUaFields(idFor) {
   const device = {};
   for (const [key] of UA_FIELDS) {
-    const el = $('ua-' + key);
+    const el = $(idFor(key));
     if (!el) continue;
     const value = el.value.trim();
     if (value) device[key] = value;
   }
   return normalizeDevice(device);
+}
+
+function readUaForm() {
+  return readUaFields((key) => 'ua-' + key);
+}
+
+function updateUaPreview() {
+  const el = $('uaPreview');
+  if (el) el.textContent = buildUserAgent(readUaFields((key) => 'ua-' + key));
+}
+
+function updateDeviceUaPreview() {
+  const el = $('deviceUaPreview');
+  if (el) el.textContent = buildUserAgent(readUaFields(deviceFieldId));
 }
 
 function normalizeLocation(value) {
@@ -242,12 +364,13 @@ function renderSavedPhone() {
       .map(([key, label]) => `<label>${esc(label)}<input id="ua-${key}" type="text" value="${esc(defaults[key] || '')}" autocomplete="off"></label>`)
       .join('');
     html = `<div class="saved-head"><strong>UA 配置</strong></div>
-      <div class="ua-config"><div class="row2">${fields}</div></div>`;
+      <label>粘贴微信 H5 UA 自动解析
+        <textarea id="ua-paste" rows="3" placeholder="粘贴后自动填入下方字段，不会发送"></textarea>
+      </label>
+      <div class="ua-config"><div class="row2">${fields}</div></div>
+      <p class="hint"><code id="uaPreview"></code></p>`;
   } else {
-    const device = DEVICE_KEYS
-      .filter((key) => savedPhone.device && savedPhone.device[key] !== undefined)
-      .map((key) => key + '=' + savedPhone.device[key])
-      .join(' ');
+    const ua = buildUserAgent(savedPhone.device || {});
     const location = savedPhone.location
       ? LOCATION_KEYS.map((key) => key + '=' + savedPhone.location[key]).join(' ')
       : '';
@@ -258,7 +381,7 @@ function renderSavedPhone() {
         ${savedAt}
       </div>
       <dl class="kv">
-        <dt>设备特征</dt><dd><code>${esc(device || '未保存')}</code></dd>
+        <dt>设备特征</dt><dd><code>${esc(ua)}</code></dd>
         <dt>GPS 定位</dt><dd><code>${esc(location || '未保存')}</code></dd>
       </dl>`;
   }
@@ -267,6 +390,7 @@ function renderSavedPhone() {
   if (html === savedPhoneHtml) return;
   savedPhoneHtml = html;
   box.innerHTML = html;
+  updateUaPreview();
 }
 
 function downloadJson(filename, data) {
@@ -430,6 +554,7 @@ function stateHtml(s) {
     <h3>设备</h3>
     ${kv([
       ['手机', esc([dev.brand, dev.model, dev.system].filter(Boolean).join(' / ') || '无')],
+      ['UA', s.userAgent ? mono(s.userAgent) : '<span class="muted">无</span>'],
       ['定位', loc.latitude !== undefined ? mono(`${coord(loc.latitude, 6)}, ${coord(loc.longitude, 6)}`) : '<span class="muted">无</span>'],
       ['定位参数', `<span class="muted">精度 ${esc(loc.accuracy ?? '-')} m / 速度 ${esc(loc.speed ?? '-')} m/s / 海拔 ${esc(loc.altitude ?? '-')}</span>`],
       ['加速度', vec(acc)],
@@ -446,7 +571,22 @@ function loginStateHtml(state) {
     (state.baseUrl ? '<div class="muted">' + mono(state.baseUrl) + '</div>' : '');
 }
 
+function stateSignature(state) {
+  if (!state) return '';
+  const { instance: _instance, revision: _revision, ...rest } = state;
+  return JSON.stringify(rest);
+}
+
 function renderState(state) {
+  if (state && state.instance !== undefined && state.revision !== undefined) {
+    if (state.instance === stateInstance) {
+      if (state.revision <= stateRevision) return;
+    } else {
+      stateInstance = state.instance;
+      lastState = '';
+    }
+    stateRevision = state.revision;
+  }
   webConnected = true;
   shellConnected = true;
   loggedIn = !!(state.token || state.userInfo);
@@ -457,7 +597,7 @@ function renderState(state) {
   const inRun = runActive || runPaused || runStopping;
   if (inRun && !mpRunActive) beginMpRun();
   else if (!inRun && mpRunActive) mpRunActive = false;
-  const sig = JSON.stringify(state);
+  const sig = stateSignature(state);
   if (sig !== lastState) {
     lastState = sig;
     $('status').innerHTML = stateHtml(state);
@@ -468,20 +608,13 @@ function renderState(state) {
     $('metricPace').textContent = run.speed_data ?? '--';
     $('metricFit').textContent = run.fitDegree ?? '--';
     const dev = state.device || {};
-    for (const [key, id] of [
-      ['brand', 'deviceBrand'],
-      ['model', 'deviceModel'],
-      ['system', 'deviceSystem'],
-      ['buildId', 'deviceBuild'],
-      ['xweb', 'deviceXweb'],
-      ['mmwebSdk', 'deviceMmwebSdk'],
-      ['mmwebId', 'deviceMmwebId'],
-      ['netType', 'deviceNetType'],
-    ]) {
-      const el = $(id);
-      if (el && document.activeElement !== el && dev[key] !== undefined) el.value = dev[key];
+    if (!deviceFormDirty) {
+      for (const [key] of UA_FIELDS) {
+        const el = $(deviceFieldId(key));
+        if (el && document.activeElement !== el && dev[key] !== undefined) el.value = dev[key];
+      }
+      updateDeviceUaPreview();
     }
-    $('deviceUa').textContent = state.userAgent || '';
     const autoPush = state.autoPush || {};
     for (const [key, id] of [
       ['gps', 'autoPushGps'],
@@ -861,17 +994,10 @@ function tokenLoginBody(token) {
 async function runAction(action) {
   if (action === 'device') {
     const body = {};
-    for (const [key, id] of [
-      ['brand', 'deviceBrand'],
-      ['model', 'deviceModel'],
-      ['system', 'deviceSystem'],
-      ['buildId', 'deviceBuild'],
-      ['xweb', 'deviceXweb'],
-      ['mmwebSdk', 'deviceMmwebSdk'],
-      ['mmwebId', 'deviceMmwebId'],
-      ['netType', 'deviceNetType'],
-    ]) {
-      const value = $(id).value.trim();
+    for (const [key] of UA_FIELDS) {
+      const el = $(deviceFieldId(key));
+      if (!el) continue;
+      const value = el.value.trim();
       if (value) body[key] = value;
     }
     if (Object.keys(body).length === 0) throw new Error('至少填写一项设备信息');
@@ -962,7 +1088,6 @@ async function runAction(action) {
 
 function updateControls() {
   const inRun = runActive || runPaused;
-  const locked = isRunningMode();
   const autoOn = autorunRunning();
   $('startRunBtn').textContent = inRun ? '继续跑步' : '开始跑步';
   $('startRunBtn').disabled = !shellConnected || !loggedIn;
@@ -985,11 +1110,27 @@ function updateControls() {
   if (!inRun && joy.active) stopJoystick();
   else if (autoOn && joy.active) stopJoystick();
   else if (!joy.active) updateJoystickInfo();
-  $('browserLocateBtn').disabled = !shellConnected || locked;
-  $('locationHint').textContent = locked
-    ? '跑步模式下不能修改位置。'
-    : '用浏览器定位，或直接点击左侧地图选择位置，都会把 GPS 发送给 shell。';
+  updateMapToolbar();
   renderStatus();
+}
+
+function updateMapToolbar() {
+  const running = isRunningMode();
+  const autoOn = autorunRunning();
+  if (mapTool === 'direct' && running) mapTool = 'drag';
+  if (mapTool.startsWith('guide-') && !autoOn) mapTool = 'drag';
+  $('mapDirectBtn').disabled = running;
+  $('mapGuideEditBtn').disabled = !autoOn;
+  $('browserLocateBtn').disabled = !shellConnected || running;
+  for (const btn of document.querySelectorAll('[data-map-tool]')) {
+    const active = btn.dataset.mapTool === mapTool;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  const follow = $('mapFollowBtn');
+  follow.classList.toggle('active', mapFollow);
+  follow.setAttribute('aria-pressed', String(mapFollow));
+  renderGuideMarkers();
 }
 
 function isRunningMode() {
@@ -1098,7 +1239,7 @@ async function stopShell() {
 
 function updateMapInfo() {
   $('mapInfo').textContent = mapLoc && mapView
-    ? `定位 ${mapLoc.lat.toFixed(6)}, ${mapLoc.lng.toFixed(6)} · 缩放 ${mapView.getZoom()} · 橙=轨迹 紫=跟随 红=引导点 蓝虚=前路`
+    ? `定位 ${mapLoc.lat.toFixed(6)}, ${mapLoc.lng.toFixed(6)} · 缩放 ${mapView.getZoom()}`
     : '定位: --';
 }
 
@@ -1108,17 +1249,23 @@ function ensureMap() {
       $('map').textContent = 'Leaflet 未加载，请先在 client 目录执行 npm install';
       return;
     }
-    mapView = L.map('map').setView([mapLoc ? mapLoc.lat : 32, mapLoc ? mapLoc.lng : 118], 16);
+    mapView = L.map('map', { preferCanvas: true }).setView([mapLoc ? mapLoc.lat : 32, mapLoc ? mapLoc.lng : 118], 16);
     const satellite = L.tileLayer('https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
       maxZoom: 19,
+      maxNativeZoom: 18,
       attribution: '© 高德地图',
     });
     const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     });
+    const amapStreet = L.tileLayer('https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+      maxZoom: 19,
+      maxNativeZoom: 18,
+      attribution: '© 高德地图',
+    });
     satellite.addTo(mapView);
-    L.control.layers({ '卫星图': satellite, '街道图': street }, null, { collapsed: false }).addTo(mapView);
+    L.control.layers({ '卫星图': satellite, '街道图': amapStreet, '街道图（OSM）': street }, null, { collapsed: false }).addTo(mapView);
     if (mapLoc) mapMarker = L.marker([mapLoc.lat, mapLoc.lng]).addTo(mapView);
     const locate = L.control({ position: 'topleft' });
     locate.onAdd = () => {
@@ -1138,13 +1285,22 @@ function ensureMap() {
     mapView.on('zoomend', updateMapInfo);
     mapView.on('click', (event) => {
       if (tab !== 'home') return;
-      if (autorunRunning()) {
+      if (mapTool === 'guide-edit') {
+        if (!autorunRunning()) return;
         addAutoGuide(event.latlng.lat, event.latlng.lng);
         return;
       }
-      if (isRunningMode()) return;
-      setLocationFromMap(event.latlng.lat, event.latlng.lng);
+      if (mapTool === 'direct') {
+        if (isRunningMode()) return;
+        setLocationFromMap(event.latlng.lat, event.latlng.lng);
+      }
     });
+    if (!mapResizeObserver && typeof ResizeObserver !== 'undefined') {
+      mapResizeObserver = new ResizeObserver(() => {
+        if (mapView) requestAnimationFrame(() => mapView.invalidateSize());
+      });
+      mapResizeObserver.observe($('map'));
+    }
   }
   requestAnimationFrame(() => mapView.invalidateSize());
   updateMapInfo();
@@ -1159,7 +1315,7 @@ function setMapLocation(loc) {
   if (!mapView) return;
   if (mapMarker) mapMarker.setLatLng([lat, lng]);
   else mapMarker = L.marker([lat, lng]).addTo(mapView);
-  mapView.setView([lat, lng], mapView.getZoom());
+  if (mapFollow) mapView.setView([lat, lng], mapView.getZoom());
   updateMapInfo();
 }
 
@@ -1185,27 +1341,66 @@ function renderRoute(data, fit) {
 
 function renderAutoTrail(autorun) {
   if (!mapView) return;
-  if (!autoTrailLayer) autoTrailLayer = L.layerGroup().addTo(mapView);
-  autoTrailLayer.clearLayers();
   const path = autorun && Array.isArray(autorun.path) ? autorun.path : [];
-  const preview = autorun && Array.isArray(autorun.preview) ? autorun.preview : [];
-  const follow = autorun && Array.isArray(autorun.follow) ? autorun.follow : [];
-  const guides = autorun && Array.isArray(autorun.guides) ? autorun.guides : [];
-  if (path.length >= 2) {
-    L.polyline(path, { color: '#e67e22', weight: 4, opacity: 0.9 }).addTo(autoTrailLayer);
+  const last = path[path.length - 1];
+  const pathKey = path.length ? `${path.length}|${path[0][0]}|${last[0]}|${last[1]}` : '0';
+  if (pathKey !== autoPathKey) {
+    autoPathKey = pathKey;
+    if (!autoPathLine) autoPathLine = L.polyline([], { color: '#e67e22', weight: 4, opacity: 0.9 }).addTo(mapView);
+    autoPathLine.setLatLngs(path);
+    if (path.length) {
+      if (!autoPathStart) autoPathStart = L.circleMarker(path[0], { radius: 4, color: '#e67e22', weight: 2, fillOpacity: 0.6 }).addTo(mapView);
+      autoPathStart.setLatLng(path[0]);
+    } else if (autoPathStart) {
+      autoPathStart.setStyle({ opacity: 0, fillOpacity: 0 });
+    }
   }
-  if (path.length) {
-    L.circleMarker(path[0], { radius: 4, color: '#e67e22', weight: 2, fillOpacity: 0.6 }).addTo(autoTrailLayer);
+  const followKey = String(localPathVersion);
+  if (followKey !== autoFollowKey) {
+    autoFollowKey = followKey;
+    if (!autoFollowLine) autoFollowLine = L.polyline([], { color: '#8e44ad', weight: 3, opacity: 0.7 }).addTo(mapView);
+    autoFollowLine.setLatLngs(localFollowPath);
   }
-  if (preview.length >= 2) {
-    L.polyline(preview, { color: '#2b7bba', weight: 3, opacity: 0.85, dashArray: '7 7' }).addTo(autoTrailLayer);
-  }
-  if (follow.length >= 2) {
-    L.polyline(follow, { color: '#8e44ad', weight: 3, opacity: 0.7 }).addTo(autoTrailLayer);
-  }
-  for (const guide of guides) {
-    L.circleMarker([guide[0], guide[1]], { radius: 5, color: '#c0392b', weight: 2, fillColor: '#e74c3c', fillOpacity: 0.9 }).addTo(autoTrailLayer);
-  }
+  renderGuideMarkers();
+}
+
+function renderGuideMarkers() {
+  if (!mapView) return;
+  if (!guideLayer) guideLayer = L.layerGroup().addTo(mapView);
+  if (guideDragIndex >= 0) return;
+  const guides = localGuidePoints();
+  const key = mapTool + '|' + JSON.stringify(guides);
+  if (key === guideLayerKey) return;
+  guideLayerKey = key;
+  guideLayer.clearLayers();
+  guides.forEach((guide, index) => {
+    const marker = L.marker([guide[0], guide[1]], {
+      icon: L.divIcon({
+        className: 'guide-marker',
+        html: `<span>${index + 1}</span>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      }),
+      draggable: mapTool === 'guide-edit',
+      interactive: mapTool === 'guide-edit',
+      bubblingMouseEvents: false,
+    }).addTo(guideLayer);
+    marker.on('dragstart', () => { guideDragIndex = index; });
+    marker.on('dragend', async () => {
+      const position = marker.getLatLng();
+      moveAutoGuide(index, position.lat, position.lng);
+      guideDragIndex = -1;
+      guideLayerKey = '';
+      renderGuideMarkers();
+    });
+    marker.on('click', (event) => {
+      if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
+    });
+    marker.on('dblclick', (event) => {
+      if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
+      if (mapTool === 'guide-edit') removeAutoGuide(index);
+    });
+  });
 }
 
 function renderRouteInfo(data, error) {
@@ -1248,6 +1443,7 @@ async function refreshRoute(fit) {
     routeData = data;
     renderRoute(data, !!fit);
     renderRouteInfo(data, null);
+    syncLocalRoute();
   } catch (e) {
     routeData = null;
     renderRoute(null);
@@ -1279,18 +1475,32 @@ async function setLocationFromMap(latitude, longitude) {
   }
 }
 
-async function addAutoGuide(latitude, longitude) {
-  try {
-    const result = await api('/api/shell/autorun/guides', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ latitude, longitude }),
-    });
-    renderState(result);
-    notice(`已添加引导点 ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, 'ok');
-  } catch (e) {
-    notice(e.message, 'err');
+function addAutoGuide(latitude, longitude) {
+  if (!autorunRunning()) return;
+  if (!ensureSnake()) {
+    notice('当前没有可跟随的路线', 'err');
+    return;
   }
+  snake.addGuide(latitude, longitude);
+  updateLocalRoute();
+}
+
+function moveAutoGuide(index, latitude, longitude) {
+  if (!snake) return;
+  const guides = localGuidePoints();
+  if (!guides[index]) return;
+  guides[index] = [latitude, longitude];
+  snake.setGuides(guides);
+  updateLocalRoute();
+}
+
+function removeAutoGuide(index) {
+  if (!snake) return;
+  const guides = localGuidePoints();
+  if (!guides[index]) return;
+  guides.splice(index, 1);
+  snake.setGuides(guides);
+  updateLocalRoute();
 }
 
 function joystickVector() {
@@ -1490,6 +1700,88 @@ function currentAutoRoute() {
   return null;
 }
 
+function routeSignature(route) {
+  const points = route && Array.isArray(route.points) ? route.points : [];
+  if (points.length < 2) return '';
+  const first = points[0];
+  const last = points[points.length - 1];
+  return `${route.id || route.name || ''}|${points.length}|${first[0]}|${first[1]}|${last[0]}|${last[1]}`;
+}
+
+function ensureSnake() {
+  const route = currentAutoRoute();
+  if (!route) return null;
+  const key = routeSignature(route);
+  if (snake && localRouteKey === key) return snake;
+  localRouteKey = key;
+  snake = new Snake(route.points);
+  const externalForce = readAutoForce('autoExternalForce');
+  const internalForce = readAutoForce('autoInternalForce');
+  if (externalForce !== null && internalForce !== null) snake.setForces(externalForce, internalForce);
+  localFollowPath = snake.path();
+  localPathVersion++;
+  return snake;
+}
+
+function localGuidePoints() {
+  return snake ? snake.guidePoints() : [];
+}
+
+function scheduleAutoPathSync() {
+  if (!autorunRunning()) return;
+  autoPathDirty = true;
+  clearTimeout(autoPathTimer);
+  autoPathTimer = setTimeout(flushAutoPath, 80);
+}
+
+async function flushAutoPath() {
+  autoPathTimer = null;
+  if (autoPathSending || !autoPathDirty) return;
+  autoPathDirty = false;
+  autoPathSending = true;
+  try {
+    await api('/api/shell/autorun/path', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: localFollowPath }),
+    });
+  } catch (e) {
+    if (autorunRunning()) notice(e.message, 'err');
+  } finally {
+    autoPathSending = false;
+    if (autoPathDirty) scheduleAutoPathSync();
+  }
+}
+
+function updateLocalRoute(send = true) {
+  localFollowPath = snake ? snake.path() : [];
+  localPathVersion++;
+  renderAutoTrail(autorunState());
+  updateAutoUi();
+  if (send) scheduleAutoPathSync();
+}
+
+function syncLocalRoute() {
+  if (!snake) return;
+  const route = currentAutoRoute();
+  if (!route || routeSignature(route) === localRouteKey) return;
+  ensureSnake();
+  updateLocalRoute();
+}
+
+function applyAutoForces() {
+  clearTimeout(autoForceTimer);
+  autoForceTimer = setTimeout(() => {
+    autoForceTimer = null;
+    if (!snake) return;
+    const externalForce = readAutoForce('autoExternalForce');
+    const internalForce = readAutoForce('autoInternalForce');
+    if (externalForce === null || internalForce === null) return;
+    if (!snake.setForces(externalForce, internalForce)) return;
+    updateLocalRoute();
+  }, 120);
+}
+
 function autorunState() {
   return (shellState && shellState.autorun) || null;
 }
@@ -1506,29 +1798,23 @@ function readAutoConfig() {
   if (jitter === null) throw new Error('配速波动必须是数字');
   const stops = readAutoStops();
   if (!stops) throw new Error('停顿参数必须是数字');
-  const externalForce = readAutoForce('autoExternalForce');
-  if (externalForce === null) throw new Error('外力必须是数字');
-  const internalForce = readAutoForce('autoInternalForce');
-  if (internalForce === null) throw new Error('内力必须是数字');
   return {
     paceSec,
     jitter,
     stopEvery: stops.every,
     stopDuration: stops.duration,
     loop: $('autoLoop').checked,
-    externalForce,
-    internalForce,
   };
 }
 
 function isEditingAutoConfig() {
   const active = document.activeElement && document.activeElement.id;
-  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoExternalForce', 'autoInternalForce'].includes(active);
+  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration'].includes(active);
 }
 
 function syncAutoConfig() {
   const ar = autorunState();
-  if (!ar || !ar.config || isEditingAutoConfig()) return;
+  if (!ar || !ar.config || isEditingAutoConfig() || autoConfigPending) return;
   const c = ar.config;
   const total = Math.round(Number(c.paceSec) || 0);
   $('autoPaceMin').value = Math.floor(total / 60);
@@ -1537,8 +1823,6 @@ function syncAutoConfig() {
   $('autoStopEvery').value = c.stopEvery ?? 0;
   $('autoStopDuration').value = c.stopDuration ?? 15;
   $('autoLoop').checked = c.loop !== false;
-  $('autoExternalForce').value = c.externalForce ?? 0.5;
-  $('autoInternalForce').value = c.internalForce ?? 0.35;
 }
 
 async function postAuto(body) {
@@ -1553,13 +1837,18 @@ async function postAuto(body) {
 
 function applyAutoSettings() {
   clearTimeout(autoConfigTimer);
+  const seq = ++autoConfigSeq;
+  autoConfigPending = seq;
   autoConfigTimer = setTimeout(async () => {
+    autoConfigTimer = null;
     try {
       let config;
       try { config = readAutoConfig(); } catch (e) { return; }
       await postAuto(config);
     } catch (e) {
       notice(e.message, 'err');
+    } finally {
+      if (autoConfigPending === seq) autoConfigPending = 0;
     }
   }, 200);
 }
@@ -1567,12 +1856,23 @@ function applyAutoSettings() {
 async function startAuto() {
   if (autorunRunning()) return;
   if (!runActive || !shellState || !shellConnected) throw new Error('请先开始跑步');
-  await postAuto({ action: 'start', ...readAutoConfig() });
+  const current = ensureSnake();
+  if (!current) throw new Error('当前没有可跟随的路线');
+  localFollowPath = current.path();
+  localPathVersion++;
+  renderAutoTrail(autorunState());
+  clearTimeout(autoPathTimer);
+  autoPathTimer = null;
+  autoPathDirty = false;
+  await postAuto({ action: 'start', ...readAutoConfig(), path: localFollowPath });
   notice('自动跟随已开始', 'ok');
 }
 
 async function stopAuto(message) {
   if (!autorunRunning()) return;
+  clearTimeout(autoPathTimer);
+  autoPathTimer = null;
+  autoPathDirty = false;
   await postAuto({ action: 'stop' });
   notice(message || '自动跟随已停止', 'ok');
 }
@@ -1583,20 +1883,21 @@ function updateAutoUi() {
   if (!stateEl) return;
   const ar = autorunState();
   const route = currentAutoRoute();
+  const guideCount = localGuidePoints().length;
   const badges = [];
   if (ar && ar.running) {
     badges.push(badge('自动跟随中', 'ok'));
     if (ar.mode === 'join') badges.push(badge('正在回到路线', 'warn'));
     if (ar.stopped) badges.push(badge('突然停顿', 'warn'));
-    if (Array.isArray(ar.guides) && ar.guides.length) badges.push(badge('引导点 ' + ar.guides.length, 'info'));
     badges.push(badge(ar.loop ? '循环' : '单程', 'info'));
   } else {
     badges.push(badge('未启动', 'muted'));
     if (!route) badges.push(badge('没有路线', 'bad'));
   }
+  if (guideCount) badges.push(badge('引导点 ' + guideCount, 'info'));
   stateEl.innerHTML = badges.join('');
   const s = ar && ar.running ? ar : null;
-  $('autoClearGuides').disabled = !(s && Array.isArray(ar.guides) && ar.guides.length);
+  $('autoClearGuides').disabled = !guideCount;
   $('autoPaceNow').textContent = s && s.currentPace ? formatPace(s.currentPace) : '--';
   $('autoPaceAvg').textContent = s && s.averagePace ? formatPace(s.averagePace) : '--';
   $('autoDistance').textContent = s ? (s.traveled >= 1000 ? (s.traveled / 1000).toFixed(2) + ' km' : Math.round(s.traveled) + ' m') : '--';
@@ -1604,7 +1905,8 @@ function updateAutoUi() {
   $('autoSensors').textContent = s ? (shellState && shellState.signals && !shellState.signals.sensors ? '已关闭' : '模拟中') : '--';
   if (s) {
     const stop = s.stopped ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
-    $('autoHint').textContent = `路线 ${ar.routeName || '--'} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。运行时点击地图添加引导点。`;
+    const name = route ? route.name || route.id || '--' : '--';
+    $('autoHint').textContent = `路线 ${name} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。运行时点击地图添加引导点。`;
     return;
   }
   if (ar && ar.message) {
@@ -1638,6 +1940,7 @@ function layoutMini() {
   $('miniScale').style.transform = `scale(${scale})`;
   miniBody.style.width = Math.round(410 * scale) + 'px';
   miniBody.style.height = Math.round(864 * scale) + 'px';
+  document.querySelector('.mini-head').style.width = miniBody.style.width;
 }
 
 function toggleMini() {
@@ -1706,6 +2009,7 @@ document.addEventListener('click', async (event) => {
       headers: spec.body !== undefined ? { 'content-type': 'application/json' } : undefined,
       body: spec.body !== undefined ? JSON.stringify(spec.body) : undefined,
     });
+    if (spec.path === '/device') deviceFormDirty = false;
     renderState(result);
     if (spec.path === '/device') savePhonePart('device', result.device);
     else if (spec.path === '/location') savePhonePart('location', result.location);
@@ -1827,6 +2131,7 @@ $('routeSelect').addEventListener('change', () => {
   if (!routeData) return;
   routeData.lineDefaultIndex = $('routeSelect').selectedIndex;
   renderRoute(routeData, false);
+  syncLocalRoute();
 });
 
 $('runMode').addEventListener('change', () => {
@@ -1840,16 +2145,38 @@ $('autoStopBtn').addEventListener('click', async () => {
   try { await stopAuto('已停止自动跟随'); } catch (e) { notice(e.message, 'err'); }
 });
 $('autoClearGuides').addEventListener('click', async () => {
-  try {
-    const result = await api('/api/shell/autorun/guides', { method: 'DELETE' });
-    renderState(result);
-    notice('已清除引导点', 'ok');
-  } catch (e) {
-    notice(e.message, 'err');
+  if (!snake) return;
+  snake.clearGuides();
+  updateLocalRoute();
+  notice('已清除引导点', 'ok');
+});
+for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
+for (const id of ['autoExternalForce', 'autoInternalForce']) $(id).addEventListener('input', applyAutoForces);
+$('autoLoop').addEventListener('change', applyAutoSettings);
+
+document.addEventListener('input', (event) => {
+  const target = event.target;
+  if (!target) return;
+  if (target.id === 'ua-paste') {
+    fillUaFields(parseWechatUa(target.value), (key) => 'ua-' + key);
+    updateUaPreview();
+    return;
+  }
+  if (target.id === 'deviceUaInput') {
+    fillUaFields(parseWechatUa(target.value), deviceFieldId);
+    deviceFormDirty = true;
+    updateDeviceUaPreview();
+    return;
+  }
+  if (UA_FIELDS.some(([key]) => target.id === 'ua-' + key)) {
+    updateUaPreview();
+    return;
+  }
+  if (UA_FIELDS.some(([key]) => target.id === deviceFieldId(key))) {
+    deviceFormDirty = true;
+    updateDeviceUaPreview();
   }
 });
-for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoExternalForce', 'autoInternalForce']) $(id).addEventListener('input', applyAutoSettings);
-$('autoLoop').addEventListener('change', applyAutoSettings);
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
@@ -1879,6 +2206,19 @@ $('autoRefresh').addEventListener('change', () => {
 
 $('refreshBtn').addEventListener('click', () => load(true));
 
+$('mapToolbar').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-map-tool]');
+  if (!btn || btn.disabled) return;
+  mapTool = btn.dataset.mapTool;
+  updateMapToolbar();
+});
+
+$('mapFollowBtn').addEventListener('click', () => {
+  mapFollow = !mapFollow;
+  updateMapToolbar();
+  if (mapFollow && mapView && mapLoc) mapView.setView([mapLoc.lat, mapLoc.lng], mapView.getZoom());
+});
+
 const GRAB_HINTS = {
   NO_PROCESS: '未找到微信小程序进程：请先打开微信并进入「龙猫体育锻炼」小程序，保持窗口开着，再试一次',
   NO_PERMISSION: '读取微信进程内存被拒绝。请在终端临时执行 sudo sysctl kernel.yama.ptrace_scope=0 后重试，完成后改回 1',
@@ -1899,25 +2239,9 @@ $('grabTokenBtn').addEventListener('click', async () => {
     if (scan.error) {
       throw new Error((GRAB_HINTS[scan.error] || '扫描失败') + (scan.error === 'SCAN_FAILED' && scan.detail ? '：' + scan.detail : ''));
     }
-    let last = '';
-    for (let i = 0; i < scan.tokens.length; i++) {
-      try {
-        const result = await api('/api/shell/token', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(tokenLoginBody(scan.tokens[i])),
-        });
-        $('token').value = scan.tokens[i];
-        renderState(result);
-        notice(`已获取 token 并登录（候选 ${scan.tokens.length} 个，第 ${i + 1} 个有效）`, 'ok');
-        await load(true);
-        showStep(2);
-        return;
-      } catch (e) {
-        last = e.message;
-      }
-    }
-    throw new Error(`扫到 ${scan.tokens.length} 个候选，但都没通过登录验证：${last}（可能是内存里残留的旧 token，请在小程序里重新登录后重试）`);
+    if (!Array.isArray(scan.tokens) || !scan.tokens.length) throw new Error('没有扫描到 token');
+    $('token').value = scan.tokens[0];
+    notice(`已填入 token（共 ${scan.tokens.length} 个候选），确认后点击“登录”`, 'ok');
   } catch (e) {
     notice(e.message, 'err');
   } finally {
@@ -2061,6 +2385,7 @@ setInterval(renderNotices, 500);
 
 async function init() {
   savedPhone = readSavedPhone();
+  updateDeviceUaPreview();
   try {
     config = await api('/api/config');
     $('baseUrl').placeholder = '可选，覆盖 shell 当前后端';

@@ -75,7 +75,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 - **已实现**：`getLocation`、`onLocationChange`、`offLocationChange`、`onLocationChangeError`、`offLocationChangeError`、`startLocationUpdate`、`startLocationUpdateBackground`、`stopLocationUpdate`
 - **已实现**：加速度计和陀螺仪的 `start*`、`stop*`、`on*Change`、`off*Change`
 - 位置来自 shell 状态接口注入，新 shell 默认位于 32, 118（精度 10，速度 0，海拔 0）。跑步期间的 GPS 和带噪声传感器自动补推默认关闭，需要 client 或 `POST /auto-push` 显式开启并配置间隔和噪声倍数。
-- 自动跑由 shell 内的状态注入维护，可通过 `POST /autorun` 启动、配置或停止；它直接推进位置和传感器，不依赖浏览器存活。自动跑跟随一条独立的 Snake 路线，引导点通过 `POST /autorun/guides` 添加，可由 `externalForce`、`internalForce` 控制牵引与平滑，不影响小程序下发的原始路线。
+- 自动跑由 shell 内的状态注入维护，可通过 `POST /autorun` 启动、配置或停止；它直接推进位置和传感器，不依赖浏览器存活。跟随路径完全由 client 提供或通过 `PUT /autorun/path` 更新，shell 不读取小程序路线，也不负责引导点和 Snake 变形。
 - `POST /signals` 可手动关闭 GPS 或传感器信号，模拟手机熄屏；关闭期间自动跑仍会推进内部状态，但不向小程序发送对应信号。
 - **部分**：`getSystemSetting` 返回模拟系统开关，`locationEnabled` 跟随 `POST /signals`
 - **未实现**：真实 GPS、`chooseLocation`、模糊定位

@@ -4,7 +4,7 @@
 
 shell 默认监听 `http://127.0.0.1:18081`。
 
-- 成功：`200`；`/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 返回最新 `/view` 快照，其余写操作返回最新手机状态（同 `GET /state`）
+- 成功：`200`；`/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 返回最新 `/view` 快照，`PUT /autorun/path` 返回 `{ ok: true }`，其余写操作返回最新手机状态（同 `GET /state`）
 - 失败：`{ "error": "..." }`，状态码 `400` 参数或状态错误、`404` 没有该接口、`409` 已经在跑步、`502` 上游请求失败
 
 ### GET `/state`
@@ -27,6 +27,8 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `storageKeys` | string[] | 模拟存储里的键名 |
 | `autoPush` | object | 自动补推配置 `{ gps, gpsInterval, sensors, sensorInterval, jitter }`，默认全部关闭 |
 | `signals` | object | 信号开关 `{ gps, sensors }`，`false` 时对应信号不再注入小程序 |
+| `instance` | string | shell 实例标识，重启后变化 |
+| `revision` | number | 状态版本号，单调递增，用于丢弃乱序返回的旧状态 |
 | `autorun` | object | shell 内的自动跑状态，包含配置、运行状态和实际轨迹，见下文 |
 
 `autorun` 字段：
@@ -35,12 +37,8 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | --- | --- | --- |
 | `running` | boolean | 自动跑是否运行 |
 | `message` | string | 停止原因或提示 |
-| `routeName` | string | 当前跟随的路线名 |
-| `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop, externalForce, internalForce }` |
+| `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop }` |
 | `path` | array | 自动跑实际经过的轨迹 `[[latitude, longitude], ...]`，约每秒记录一点，关闭 GPS 时仍记录 |
-| `preview` | array | 按当前路线推算出的后续跟随路径，用于地图预览 |
-| `follow` | array | 自动跑当前实际跟随的 Snake 路线 `[[latitude, longitude], ...]`，独立于小程序下发的路线 |
-| `guides` | array | 当前引导点 `[[latitude, longitude], ...]`，按添加顺序排列 |
 | `latitude`、`longitude` | number | 当前生成的位置 |
 | `speed`、`currentPace`、`averagePace` | number \| null | 当前速度与配速，单位 m/s、秒/公里 |
 | `traveled`、`elapsed` | number | 里程（米）与耗时（秒） |
@@ -157,10 +155,18 @@ token 失效或学校后端不对会在这里报错。
 | `brand` | string | 品牌 |
 | `model` | string | 型号 |
 | `system` | string | 系统版本，如 `Android 14` |
+| `platform` | string | 平台，如 `android`、`ios` |
 | `buildId` | string | 系统 Build 号 |
+| `chromeVersion` | string | Chrome 内核版本 |
 | `xweb` | string | XWEB 版本号 |
 | `mmwebSdk` | string | MMWEBSDK 版本号 |
 | `mmwebId` | string | MMWEBID 编号，默认自动生成四位数 |
+| `wechatVersion` | string | 微信版本号 |
+| `wechatBuild` | string | 微信 Build 号 |
+| `wechatHex` | string | 微信 build 十六进制标识 |
+| `arch` | string | 架构，如 `arm64` |
+| `abi` | string | ABI，如 `arm64` |
+| `language` | string | 系统语言，如 `zh_CN` |
 | `netType` | string | 网络类型，如 `WIFI`、`4G`、`5G` |
 
 成功返回最新手机状态（同 `GET /state`），其中 `device` 和 `userAgent` 为更新后的值。空值返回 `400`。
@@ -323,37 +329,31 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/autorun`
 
-配置并控制 shell 内的自动跑。可在浏览器关闭后继续运行，轨迹和状态通过 `GET /state` 的 `autorun` 字段读取。
+配置并控制 shell 内的自动跑。可在浏览器关闭后继续运行，轨迹和状态通过 `GET /state` 的 `autorun` 字段读取。shell 不读取也不决定路线，启动和更新路径都由 client 提供。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `action` | string | 否 | `start` 开始、`stop` 停止 |
+| `path` | array | start 时必填 | 跟随路径 `[[latitude, longitude], ...]` |
 | `paceSec` | number | 否 | 目标配速，秒/公里，120-1200 |
 | `jitter` | number | 否 | 配速随机波动比例，0-0.25 |
 | `stopEvery` | number | 否 | 突发停顿平均间隔，秒，0 表示关闭 |
 | `stopDuration` | number | 否 | 停顿时长基准值，实际在 0.5-1.5 倍之间随机 |
 | `loop` | boolean | 否 | 到终点后循环跟随 |
-| `externalForce` | number | 否 | 外力，0-1，默认 0.5，引导点对跟随路线的牵引强度 |
-| `internalForce` | number | 否 | 内力，0-1，默认 0.35，跟随路线的平滑与回弹原路线强度 |
 
-启动需要已经处于跑步状态并加载了路线。只传配置字段时更新配置，运行中立即生效并保留到下一次启动。成功返回最新手机状态。
+启动需要已经处于跑步状态并携带 `path`。只传配置字段时更新配置，运行中立即生效并保留到下一次启动。成功返回最新手机状态。
 
-自动跑的跟随路线是一条独立的 Snake 折线，初始与原路线重合，不会修改小程序下发的路线。引导点通过 `POST /autorun/guides` 添加，外力把附近路段拉向引导点，内力负责平滑并拉回原路线；改变 `externalForce`、`internalForce` 或引导点后重新求解。停止或重新启动自动跑会清空引导点。
+引导点、Snake 变形和路径计算由 client 负责，shell 只跟随 client 提供的最终路径。
 
-### POST `/autorun/guides`
+### PUT `/autorun/path`
 
-向当前自动跑添加一个引导点，需要自动跑正在运行。
+替换当前自动跑的跟随路径，需要自动跑正在运行。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `latitude` | number | 是 | 引导点纬度 |
-| `longitude` | number | 是 | 引导点经度 |
+| `path` | array | 是 | 新的跟随路径 `[[latitude, longitude], ...]` |
 
-成功返回最新手机状态（同 `GET /state`）。
-
-### DELETE `/autorun/guides`
-
-清空当前引导点并让跟随路线回到原路线。需要自动跑正在运行。成功返回最新手机状态（同 `GET /state`）。
+成功返回 `{ "ok": true }`。
 
 ### POST `/signals`
 

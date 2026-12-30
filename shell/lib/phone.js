@@ -11,13 +11,13 @@ const DEFAULT_DEVICE = {
   system: 'Android 14',
   platform: 'android',
   buildId: 'UKQ1.230804.001',
-  chromeVersion: '146.0.7680.178',
-  xweb: '1460265',
-  mmwebSdk: '20251006',
+  chromeVersion: '116.0.0.0',
+  xweb: '1160065',
+  mmwebSdk: '20231202',
   mmwebId: String(1000 + Math.floor(Math.random() * 9000)),
-  wechatVersion: '8.0.66',
-  wechatBuild: '2980',
-  wechatHex: '0x28004252',
+  wechatVersion: '8.0.50',
+  wechatBuild: '2701',
+  wechatHex: '0x2800323B',
   arch: 'arm64',
   abi: 'arm64',
   language: 'zh_CN',
@@ -134,6 +134,8 @@ class Phone {
     const o = opts || {};
     this.logger = makeLogger(!!o.verbose);
     this.verbose = !!o.verbose;
+    this.stateInstance = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    this.stateRevision = 0;
     this.baseUrl = DEFAULT_BASE;
     this.device = Object.assign({}, DEFAULT_DEVICE);
     this.page = null;
@@ -234,13 +236,15 @@ class Phone {
   setDevice(input) {
     const o = input || {};
     const updates = {};
-    for (const key of ['brand', 'model', 'system', 'buildId', 'xweb', 'mmwebSdk', 'mmwebId', 'netType']) {
+    const keys = ['brand', 'model', 'system', 'platform', 'buildId', 'chromeVersion', 'xweb', 'mmwebSdk', 'mmwebId',
+      'wechatVersion', 'wechatBuild', 'wechatHex', 'arch', 'abi', 'language', 'netType'];
+    for (const key of keys) {
       if (o[key] === undefined) continue;
       const value = String(o[key]).trim();
       if (!value) throw error(key + ' 不能为空');
       updates[key] = value;
     }
-    if (Object.keys(updates).length === 0) throw error('至少提供 brand、model、system、buildId、xweb、mmwebSdk、mmwebId、netType 之一');
+    if (Object.keys(updates).length === 0) throw error('至少提供 ' + keys.join('、') + ' 之一');
     Object.assign(this.device, updates);
     return this.snapshot();
   }
@@ -368,20 +372,16 @@ class Phone {
       this.autorun.stop('已停止自动跟随');
       return this.snapshot();
     }
-    const configKeys = ['paceSec', 'jitter', 'stopEvery', 'stopDuration', 'loop', 'externalForce', 'internalForce'];
+    const configKeys = ['paceSec', 'jitter', 'stopEvery', 'stopDuration', 'loop'];
     const hasConfig = configKeys.some((key) => o[key] !== undefined);
     if (!hasConfig && action !== 'start') throw error('没有可更新的参数');
     if (hasConfig) this.autorun.configure(o);
-    if (action === 'start') this.autorun.start();
+    if (action === 'start') this.autorun.start(o.path);
     return this.snapshot();
   }
 
-  setAutoRunGuide(input) {
-    return this.autorun.addGuide(input);
-  }
-
-  clearAutoRunGuides() {
-    return this.autorun.clearGuides();
+  setAutoRunPath(input) {
+    return this.autorun.setPath(input);
   }
 
   setCamera(input) {
@@ -604,6 +604,8 @@ class Phone {
     }
     const camera = this.runtime.state.camera;
     return {
+      instance: this.stateInstance,
+      revision: ++this.stateRevision,
       baseUrl: this.baseUrl,
       token: this.runtime.storage.get('token') || '',
       userInfo: this.runtime.storage.get('userInfo') || null,

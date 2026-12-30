@@ -32,8 +32,8 @@
 <button id="miniToggle" class="mini-toggle" type="button" aria-controls="miniBody" aria-expanded="false">小程序</button>
 <aside id="miniPanel" class="mini-panel">
   <div class="mini-head">
+    <button id="miniClose" type="button">收起</button>
     <span>小程序</span>
-    <button id="miniClose" class="ghost" type="button">收起</button>
   </div>
   <div id="miniBody" class="mini-body" hidden>
     <div id="miniScale" class="mini-scale">
@@ -77,11 +77,11 @@
   <section class="step" data-step="1" hidden>
     <div class="center-card">
       <h2>输入 Token</h2>
-      <p class="hint">填入 token，或从本机微信进程内存抓取，获取学生信息并写入登录态。“仿真登录”会启动服务并填入仿真后端地址和随机 token，不会自动登录。</p>
+      <p class="hint">填入 token，或从本机微信进程内存抓取后填入。<br>“仿真登录”会启动 backend 服务并填入仿真后端地址和随机 token。</p>
       <label>token<input id="token" type="text" autocomplete="off" placeholder="粘贴 token"></label>
       <div id="loginState" class="login-state"><span class="muted">尚未登录</span></div>
       <div class="buttons center">
-        <button id="grabTokenBtn" class="ghost">一键获取 token</button>
+        <button id="grabTokenBtn" class="ghost">扫描 token</button>
         <button id="loginBtn" data-action="token" data-goto-step="2">登录</button>
         <button id="logoutBtn" data-action="logout" hidden>退出登录</button>
         <button id="simLoginBtn" class="ghost">仿真登录</button>
@@ -102,17 +102,37 @@
       <div class="panel map-panel">
         <div class="map-slot" data-map-slot="2">
           <div id="mapWrap" class="map-wrap">
-            <div id="map" class="map"></div>
-            <div id="mapInfo" class="map-info">定位: --</div>
+            <div class="map-stage">
+              <div id="map" class="map"></div>
+            </div>
+            <div id="mapToolbar" class="map-toolbar">
+              <button id="browserLocateBtn" type="button" class="map-tool" data-action="browserLocation" title="用浏览器定位替换当前位置">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg>
+                <span>浏览器定位</span>
+              </button>
+              <button id="mapFollowBtn" type="button" class="map-tool toggle active" aria-pressed="true" title="地图自动跟随定位点">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/></svg>
+                <span>自动跟随</span>
+              </button>
+              <span class="map-tool-sep"></span>
+              <button type="button" class="map-tool active" data-map-tool="drag" aria-pressed="true" title="地图拖拽">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+                <span>地图拖拽</span>
+              </button>
+              <button id="mapDirectBtn" type="button" class="map-tool" data-map-tool="direct" aria-pressed="false" title="点击地图直接设置位置（跑步模式下不可用）">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>
+                <span>直接位移</span>
+              </button>
+              <button id="mapGuideEditBtn" type="button" class="map-tool" data-map-tool="guide-edit" aria-pressed="false" title="单击空白处添加，拖动空白处拖拽，拖动引导点移动，双击引导点删除">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.914 11.105A7 7 0 0 0 20 10a8 8 0 0 0-16 0c0 4.993 5.539 10.193 7.399 11.799a1 1 0 0 0 1.202 0 32 32 0 0 0 .824-.738"/><circle cx="12" cy="10" r="3"/><path d="M16 18h6"/><path d="M19 15v6"/></svg>
+                <span>引导点编辑</span>
+              </button>
+              <div id="mapInfo" class="map-info">定位: --</div>
+            </div>
           </div>
         </div>
       </div>
       <aside class="run-side">
-        <section class="panel">
-          <h2>设置位置</h2>
-          <p id="locationHint" class="hint">用浏览器定位，或直接点击左侧地图选择位置，都会把 GPS 发送给 shell。</p>
-          <button id="browserLocateBtn" class="wide" data-action="browserLocation">浏览器定位</button>
-        </section>
         <section class="panel">
           <h2>路线</h2>
           <div id="routeInfo"><p class="hint">进入本步后从 shell 获取路线并渲染。</p></div>
@@ -291,13 +311,31 @@
     <section class="col controls">
       <section class="panel">
         <h2>设备信息</h2>
+        <div class="ua-guide">
+          <div class="ua-qr" role="img" aria-label="微信扫码查看 UA">
+            <svg width="3.07cm" height="3.07cm" viewBox="0 0 29 29" preserveAspectRatio="none" shape-rendering="crispEdges" version="1.1" xmlns="http://www.w3.org/2000/svg">
+            <g id="QRcodeEnv">
+            <rect x="0" y="0" width="29" height="29" fill="#ffffff"/>
+            <path style="stroke:#000000" transform="translate(2,2.5)" d="M0,0h1M1,0h1M2,0h1M3,0h1M4,0h1M5,0h1M6,0h1M9,0h1M10,0h1M11,0h1M14,0h1M16,0h1M18,0h1M19,0h1M20,0h1M21,0h1M22,0h1M23,0h1M24,0h1M0,1h1M6,1h1M8,1h1M9,1h1M10,1h1M12,1h1M13,1h1M15,1h1M16,1h1M18,1h1M24,1h1M0,2h1M2,2h1M3,2h1M4,2h1M6,2h1M9,2h1M11,2h1M16,2h1M18,2h1M20,2h1M21,2h1M22,2h1M24,2h1M0,3h1M2,3h1M3,3h1M4,3h1M6,3h1M8,3h1M9,3h1M11,3h1M12,3h1M13,3h1M14,3h1M18,3h1M20,3h1M21,3h1M22,3h1M24,3h1M0,4h1M2,4h1M3,4h1M4,4h1M6,4h1M11,4h1M16,4h1M18,4h1M20,4h1M21,4h1M22,4h1M24,4h1M0,5h1M6,5h1M8,5h1M10,5h1M13,5h1M14,5h1M15,5h1M18,5h1M24,5h1M0,6h1M1,6h1M2,6h1M3,6h1M4,6h1M5,6h1M6,6h1M8,6h1M10,6h1M12,6h1M14,6h1M16,6h1M18,6h1M19,6h1M20,6h1M21,6h1M22,6h1M23,6h1M24,6h1M14,7h1M16,7h1M0,8h1M1,8h1M2,8h1M3,8h1M4,8h1M6,8h1M7,8h1M8,8h1M9,8h1M10,8h1M12,8h1M13,8h1M17,8h1M19,8h1M21,8h1M23,8h1M3,9h1M9,9h1M11,9h1M13,9h1M17,9h1M19,9h1M23,9h1M1,10h1M2,10h1M5,10h1M6,10h1M8,10h1M9,10h1M13,10h1M14,10h1M15,10h1M17,10h1M18,10h1M21,10h1M23,10h1M24,10h1M1,11h1M3,11h1M4,11h1M5,11h1M7,11h1M8,11h1M9,11h1M10,11h1M11,11h1M14,11h1M16,11h1M18,11h1M20,11h1M24,11h1M0,12h1M3,12h1M4,12h1M5,12h1M6,12h1M7,12h1M9,12h1M12,12h1M13,12h1M14,12h1M17,12h1M18,12h1M20,12h1M22,12h1M23,12h1M24,12h1M0,13h1M1,13h1M2,13h1M3,13h1M7,13h1M8,13h1M9,13h1M10,13h1M11,13h1M14,13h1M16,13h1M17,13h1M19,13h1M21,13h1M23,13h1M0,14h1M2,14h1M5,14h1M6,14h1M7,14h1M10,14h1M14,14h1M15,14h1M16,14h1M17,14h1M18,14h1M19,14h1M20,14h1M21,14h1M23,14h1M24,14h1M0,15h1M4,15h1M9,15h1M10,15h1M12,15h1M14,15h1M15,15h1M18,15h1M19,15h1M20,15h1M24,15h1M0,16h1M2,16h1M5,16h1M6,16h1M10,16h1M12,16h1M13,16h1M14,16h1M16,16h1M17,16h1M18,16h1M19,16h1M20,16h1M22,16h1M8,17h1M9,17h1M11,17h1M14,17h1M15,17h1M16,17h1M20,17h1M21,17h1M0,18h1M1,18h1M2,18h1M3,18h1M4,18h1M5,18h1M6,18h1M8,18h1M10,18h1M13,18h1M16,18h1M18,18h1M20,18h1M22,18h1M23,18h1M24,18h1M0,19h1M6,19h1M10,19h1M14,19h1M16,19h1M20,19h1M21,19h1M0,20h1M2,20h1M3,20h1M4,20h1M6,20h1M8,20h1M9,20h1M10,20h1M11,20h1M12,20h1M13,20h1M14,20h1M15,20h1M16,20h1M17,20h1M18,20h1M19,20h1M20,20h1M22,20h1M23,20h1M24,20h1M0,21h1M2,21h1M3,21h1M4,21h1M6,21h1M8,21h1M9,21h1M10,21h1M11,21h1M12,21h1M15,21h1M16,21h1M17,21h1M18,21h1M20,21h1M21,21h1M22,21h1M23,21h1M24,21h1M0,22h1M2,22h1M3,22h1M4,22h1M6,22h1M8,22h1M12,22h1M14,22h1M15,22h1M17,22h1M21,22h1M22,22h1M24,22h1M0,23h1M6,23h1M8,23h1M9,23h1M11,23h1M12,23h1M14,23h1M15,23h1M16,23h1M18,23h1M19,23h1M20,23h1M21,23h1M24,23h1M0,24h1M1,24h1M2,24h1M3,24h1M4,24h1M5,24h1M6,24h1M8,24h1M9,24h1M13,24h1M14,24h1M18,24h1M19,24h1M20,24h1M21,24h1M22,24h1M23,24h1M24,24h1"/>
+            </g>
+            </svg>
+          </div>
+          <p class="ua-guide-text">用微信扫一扫，打开 <code>httpbin.org/user-agent</code> 查看当前 UA</p>
+        </div>
+        <label>粘贴微信 H5 UA 自动解析
+          <textarea id="deviceUaInput" rows="3" placeholder="粘贴后自动填入下方字段，不会发送"></textarea>
+        </label>
         <div class="row2">
           <label>品牌<input id="deviceBrand" type="text" value="Xiaomi"></label>
           <label>型号<input id="deviceModel" type="text" value="Xiaomi 14"></label>
         </div>
         <div class="row2">
           <label>系统<input id="deviceSystem" type="text" value="Android 14"></label>
-          <label>Build<input id="deviceBuild" type="text" value="UKQ1.230804.001"></label>
+          <label>平台<input id="devicePlatform" type="text" value="android"></label>
+        </div>
+        <div class="row2">
+          <label>Build<input id="deviceBuildId" type="text" value="UKQ1.230804.001"></label>
+          <label>Chrome 版本<input id="deviceChromeVersion" type="text" value="146.0.7680.178"></label>
         </div>
         <div class="row2">
           <label>XWEB<input id="deviceXweb" type="text" placeholder="自动"></label>
@@ -307,7 +345,19 @@
           <label>MMWEBID<input id="deviceMmwebId" type="text" placeholder="自动"></label>
           <label>NetType<input id="deviceNetType" type="text" placeholder="WIFI"></label>
         </div>
-        <p id="deviceUa" class="hint"></p>
+        <div class="row2">
+          <label>微信版本<input id="deviceWechatVersion" type="text" value="8.0.66"></label>
+          <label>微信 Build<input id="deviceWechatBuild" type="text" value="2980"></label>
+        </div>
+        <div class="row2">
+          <label>微信 Hex<input id="deviceWechatHex" type="text" value="0x28004252"></label>
+          <label>架构<input id="deviceArch" type="text" value="arm64"></label>
+        </div>
+        <div class="row2">
+          <label>ABI<input id="deviceAbi" type="text" value="arm64"></label>
+          <label>语言<input id="deviceLanguage" type="text" value="zh_CN"></label>
+        </div>
+        <p class="hint"><code id="deviceUaPreview"></code></p>
         <button data-action="device">应用设备信息</button>
       </section>
 
@@ -430,6 +480,7 @@
 </main>
 
 <script src="/leaflet/leaflet.js"></script>
+<script src="/snake.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
