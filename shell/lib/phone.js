@@ -25,7 +25,7 @@ const DEFAULT_DEVICE = {
 };
 const DEFAULT_SENSOR_PUSH = {
   enabled: true,
-  gps: { enabled: true, clock: { mean: 1000, noise: 0 }, positionNoise: 0, accuracyNoise: 0 },
+  gps: { enabled: true, clock: { mean: 1000, noise: 0 }, positionNoise: 0, accuracyNoise: 0, speedNoise: 0, altitudeNoise: 0 },
   accelerometer: { enabled: true, clock: { mean: 1000, noise: 0 }, noise: 0 },
   gyroscope: { enabled: true, clock: { mean: 1000, noise: 0 }, noise: 0 },
 };
@@ -355,6 +355,8 @@ class Phone {
       if (key === 'gps') {
         if (source.positionNoise !== undefined) channel.positionNoise = readNumber(source.positionNoise, 'gps.positionNoise', 0, 1000);
         if (source.accuracyNoise !== undefined) channel.accuracyNoise = readNumber(source.accuracyNoise, 'gps.accuracyNoise', 0, 1000);
+        if (source.speedNoise !== undefined) channel.speedNoise = readNumber(source.speedNoise, 'gps.speedNoise', 0, 1000);
+        if (source.altitudeNoise !== undefined) channel.altitudeNoise = readNumber(source.altitudeNoise, 'gps.altitudeNoise', 0, 1000);
       } else if (source.noise !== undefined) {
         channel.noise = readNumber(source.noise, key + '.noise', 0, 1000);
       }
@@ -367,7 +369,7 @@ class Phone {
       if (!update) continue;
       const target = this.sensorPush[key];
       if (update.clock) Object.assign(target.clock, update.clock);
-      for (const field of ['enabled', 'positionNoise', 'accuracyNoise', 'noise']) {
+      for (const field of ['enabled', 'positionNoise', 'accuracyNoise', 'speedNoise', 'altitudeNoise', 'noise']) {
         if (update[field] !== undefined) target[field] = update[field];
       }
     }

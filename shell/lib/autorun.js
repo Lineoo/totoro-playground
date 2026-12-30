@@ -13,6 +13,7 @@ const gauss = () => {
   while (v === 0) v = Math.random();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 };
+const altitudeOffset = (distance) => 12 * (1 - Math.cos(distance / 300)) + 3 * (1 - Math.cos(distance / 85));
 const normalizeAngle = (angle) => {
   while (angle > Math.PI) angle -= Math.PI * 2;
   while (angle < -Math.PI) angle += Math.PI * 2;
@@ -128,6 +129,8 @@ class Session {
     this.amp = 0;
     this.speed = 0;
     this.heading = 0;
+    this.altitudeBase = Number.isFinite(Number(o.altitude)) ? Number(o.altitude) : 0;
+    this.altitude = this.altitudeBase;
     this.stopRemaining = 0;
     this.stopAt = this.stopEvery > 0 ? this.drawStopDelay() : Infinity;
     this.offsetX = 0;
@@ -369,6 +372,7 @@ class Session {
     }
 
     this.speed = stopped ? 0 : dt > 0 ? moved / dt : 0;
+    this.altitude = this.altitudeBase + altitudeOffset(this.traveled);
     let heading = this.heading;
     if (this.mode === 'follow') heading = this.routeHeading();
     else if (this.join) heading = bearing(this.latitude, this.longitude, this.join.latitude, this.join.longitude);
@@ -382,6 +386,7 @@ class Session {
       latitude: this.latitude,
       longitude: this.longitude,
       speed: this.speed,
+      altitude: this.altitude,
       routeS: this.routeS,
       routeLength: this.route.length,
       mode: this.mode,
@@ -507,6 +512,7 @@ class AutoRun {
         points: path,
         latitude: location.latitude,
         longitude: location.longitude,
+        altitude: Number.isFinite(Number(location.altitude)) ? Number(location.altitude) : 0,
         paceSec: this.config.paceSec,
         jitter: this.config.jitter,
         stopEvery: this.config.stopEvery,
@@ -573,13 +579,12 @@ class AutoRun {
 
     if (now - this.gpsAt >= 1000) {
       this.gpsAt = now;
-      const location = phone.runtime.state.location || {};
       phone.runtime.state.location = {
         latitude: sample.latitude,
         longitude: sample.longitude,
         accuracy: 5 + Math.random() * 5,
         speed: clamp(sample.speed, 0, 11),
-        altitude: Number.isFinite(Number(location.altitude)) ? Number(location.altitude) : 0,
+        altitude: sample.altitude,
       };
     }
     if (now - this.sensorAt >= 100) {
@@ -612,6 +617,7 @@ class AutoRun {
       latitude: s.latitude,
       longitude: s.longitude,
       speed: s.speed,
+      altitude: s.altitude,
       currentPace: s.speed > 0.05 ? 1000 / s.speed : null,
       averagePace: s.traveled > 0.5 ? (s.elapsed / s.traveled) * 1000 : null,
       traveled: s.traveled,

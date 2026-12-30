@@ -150,6 +150,12 @@ function startSensorPush(phone) {
     const accuracyNoise = Number(cfg.gps.accuracyNoise) || 0;
     const accuracy = Number.isFinite(Number(base.accuracy)) && Number(base.accuracy) > 0 ? Number(base.accuracy) : 10;
     loc.accuracy = accuracyNoise > 0 ? Math.max(0.1, accuracy + noiseValue(accuracyNoise)) : accuracy;
+    const speedNoise = Number(cfg.gps.speedNoise) || 0;
+    const speed = Number.isFinite(Number(base.speed)) ? Number(base.speed) : 0;
+    loc.speed = speedNoise > 0 ? Math.max(0, speed + noiseValue(speedNoise)) : speed;
+    const altitudeNoise = Number(cfg.gps.altitudeNoise) || 0;
+    const altitude = Number.isFinite(Number(base.altitude)) ? Number(base.altitude) : 0;
+    loc.altitude = altitudeNoise > 0 ? altitude + noiseValue(altitudeNoise) : altitude;
     phone.runtime.emitLocation(loc);
   });
 

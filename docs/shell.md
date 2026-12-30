@@ -74,8 +74,8 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 
 - **已实现**：`getLocation`、`onLocationChange`、`offLocationChange`、`onLocationChangeError`、`offLocationChangeError`、`startLocationUpdate`、`startLocationUpdateBackground`、`stopLocationUpdate`
 - **已实现**：加速度计和陀螺仪的 `start*`、`stop*`、`on*Change`、`off*Change`
-- 位置来自 shell 状态接口注入，新 shell 默认位于 32, 118（精度 10，速度 0，海拔 0）。`POST /location`、`/accelerometer`、`/gyroscope` 只更新基准状态，不直接发给小程序；小程序收到的数据统一由 `POST /sensor-push` 控制，GPS、加速度计和陀螺仪各自有独立时钟，时钟的均值和噪声、GPS 位置、GPS 精度、加速度和陀螺仪的噪声均可独立配置。
-- 自动跑由 shell 内的状态注入维护，可通过 `POST /autorun` 启动、配置或停止；它直接推进位置和传感器基准状态，不依赖浏览器存活。跟随路径完全由 client 提供或通过 `PUT /autorun/path` 更新，shell 不读取小程序路线，也不负责引导点和 Snake 变形。
+- 位置来自 shell 状态接口注入，新 shell 默认位于 32, 118（精度 10，速度 0，海拔 0）。`POST /location`、`/accelerometer`、`/gyroscope` 只更新基准状态，不直接发给小程序；小程序收到的数据统一由 `POST /sensor-push` 控制，GPS、加速度计和陀螺仪各自有独立时钟，时钟的均值和噪声、GPS 位置、GPS 精度、GPS 速度、GPS 海拔、加速度和陀螺仪的噪声均可独立配置。
+- 自动跑由 shell 内的状态注入维护，可通过 `POST /autorun` 启动、配置或停止；它直接推进位置、海拔和传感器基准状态，不依赖浏览器存活。跟随路径完全由 client 提供或通过 `PUT /autorun/path` 更新，shell 不读取小程序路线，也不负责引导点和 Snake 变形。海拔以启动时的 GPS 海拔为基准，随里程平滑起伏。
 - 自动跑可通过 `POST /autorun` 的 `offsetRange` 配置相对路线的随机平滑偏移，偏移半径单位为米，默认 3 米。
 - 传感器推送总开关和各个传感器的启用开关统一替代原来的信号开关；关闭期间自动跑仍会推进内部基准状态，但不向小程序推送对应数据。
 - **部分**：`getSystemSetting` 返回模拟系统开关，`locationEnabled` 跟随传感器推送的 GPS 启用状态

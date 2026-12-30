@@ -83,8 +83,21 @@ let guideStore = readGuideStore();
 let activeGuideKey = '';
 let activeGuideId = '';
 const JOY_SPEED = 3;
-const joy = { x: 0, y: 0, active: false, timer: null, pos: null, lastAt: 0 };
+const JOY_TICK = 100;
+const JOY_GPS_INTERVAL = 1000;
+const clampValue = (value, min, max) => Math.min(max, Math.max(min, value));
+const gauss = () => {
+  let u = 0;
+  let v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+};
+const altitudeOffset = (distance) => 12 * (1 - Math.cos(distance / 300)) + 3 * (1 - Math.cos(distance / 85));
+const simpleGait = { cadence: 0, amp: 0, phase: Math.random(), turnRate: 0, heading: null };
+const joy = { x: 0, y: 0, active: false, timer: null, pos: null, lastAt: 0, gpsAt: 0, distance: 0, altitude: 0 };
 let idleNoiseBusy = false;
+let idleGpsAt = 0;
 let mpRunActive = false;
 let mpBaseline = Infinity;
 let mpPrompts = [];
@@ -403,7 +416,7 @@ function renderSavedPhone() {
       ? '<dt>传感器推送</dt><dd><code>未保存</code></dd>'
       : !push.enabled
         ? '<dt>传感器推送</dt><dd><code>已关闭</code></dd>'
-        : pushRow('GPS 推送', push.gps, ` / 位置噪声 ${esc(push.gps.positionNoise)} m / 精度噪声 ${esc(push.gps.accuracyNoise)} m`) +
+        : pushRow('GPS 推送', push.gps, ` / 位置噪声 ${esc(push.gps.positionNoise ?? 0)} m / 精度噪声 ${esc(push.gps.accuracyNoise ?? 0)} m / 速度噪声 ${esc(push.gps.speedNoise ?? 0)} m/s / 海拔噪声 ${esc(push.gps.altitudeNoise ?? 0)} m`) +
           pushRow('加速度计', push.accelerometer, ` / 噪声 ${esc(push.accelerometer.noise)}`) +
           pushRow('陀螺仪', push.gyroscope, ` / 噪声 ${esc(push.gyroscope.noise)}`);
     html = `<div class="saved-head">
@@ -651,6 +664,8 @@ function syncFormsFromState(state) {
     [gpsClock.noise, 'sensorPushGpsClockNoise', 'value'],
     [gps.positionNoise, 'sensorPushGpsPositionNoise', 'value'],
     [gps.accuracyNoise, 'sensorPushGpsAccuracyNoise', 'value'],
+    [gps.speedNoise, 'sensorPushGpsSpeedNoise', 'value'],
+    [gps.altitudeNoise, 'sensorPushGpsAltitudeNoise', 'value'],
     [accPush.enabled, 'sensorPushAccEnabled', 'checked'],
     [accClock.mean, 'sensorPushAccClockMean', 'value'],
     [accClock.noise, 'sensorPushAccClockNoise', 'value'],
@@ -1158,6 +1173,8 @@ async function runAction(action) {
     for (const [key, id] of [
       ['positionNoise', 'sensorPushGpsPositionNoise'],
       ['accuracyNoise', 'sensorPushGpsAccuracyNoise'],
+      ['speedNoise', 'sensorPushGpsSpeedNoise'],
+      ['altitudeNoise', 'sensorPushGpsAltitudeNoise'],
     ]) {
       const value = num(id);
       if (value !== undefined) body.gps[key] = value;
@@ -1639,6 +1656,50 @@ function removeAutoGuide(index) {
   updateLocalRoute();
 }
 
+function gaitStep(dt, speed, stopped) {
+  const baseCadence = stopped ? 1.1 : clampValue(2.3 + speed * 0.16, 2.2, 3.6);
+  const baseAmp = stopped ? 0.05 : clampValue(0.35 + speed * 0.28, 0.3, 2.6);
+  if (!simpleGait.cadence) {
+    simpleGait.cadence = baseCadence;
+    simpleGait.amp = baseAmp;
+  }
+  simpleGait.phase += simpleGait.cadence * dt;
+  if (simpleGait.phase >= 1) {
+    simpleGait.phase -= Math.floor(simpleGait.phase);
+    simpleGait.cadence = clampValue(baseCadence * (1 + 0.035 * gauss()), 1.8, 4);
+    simpleGait.amp = clampValue(baseAmp * (1 + 0.07 * gauss()), 0.15, 4);
+  }
+  const theta = simpleGait.phase * Math.PI * 2;
+  const turn = clampValue(simpleGait.turnRate, -2.5, 2.5);
+  const sway = 0.75 + speed * 0.08;
+  return {
+    accelerometer: {
+      x: simpleGait.amp * 0.22 * Math.sin(theta) + clampValue(speed * turn * 0.12, -1, 1) + gauss() * 0.05,
+      y: simpleGait.amp * 0.1 * Math.cos(theta * 2 + 0.5) + gauss() * 0.05,
+      z: 9.8 + simpleGait.amp * Math.cos(theta) + gauss() * 0.08,
+    },
+    gyroscope: {
+      x: 0.22 * sway * Math.sin(theta + 0.4) + gauss() * 0.03,
+      y: 0.16 * sway * Math.cos(theta) + gauss() * 0.03,
+      z: turn + 0.12 * sway * Math.sin(theta) + gauss() * 0.04,
+    },
+  };
+}
+
+function advanceGaitHeading(heading, dt) {
+  if (heading === null || simpleGait.heading === null) {
+    if (heading !== null) simpleGait.heading = heading;
+    simpleGait.turnRate += (0 - simpleGait.turnRate) * Math.min(1, dt / 0.35);
+    return;
+  }
+  let diff = heading - simpleGait.heading;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  const rawTurn = diff / dt;
+  simpleGait.turnRate += (clampValue(rawTurn, -2.5, 2.5) - simpleGait.turnRate) * Math.min(1, dt / 0.35);
+  simpleGait.heading = heading;
+}
+
 function joystickVector() {
   const r = Math.hypot(joy.x, joy.y);
   if (r > 1) return { x: joy.x / r, y: joy.y / r, r: 1 };
@@ -1689,41 +1750,47 @@ async function joyTick() {
   if ((!runActive && !runPaused) || tab !== 'home' || step !== 3 || runTab !== 'simple') { stopJoystick(); return; }
   const v = joystickVector();
   const now = Date.now();
-  const dt = Math.max(0.1, Math.min(2, (now - joy.lastAt) / 1000));
+  const dt = Math.max(0.02, Math.min(1, (now - joy.lastAt) / 1000));
   joy.lastAt = now;
-  const noise = (scale) => (Math.random() * 2 - 1) * scale;
+  const moving = v.r > 0.05;
+  const speed = moving ? JOY_SPEED * v.r : 0;
+  advanceGaitHeading(moving ? Math.atan2(v.x, -v.y) : null, dt);
+  const sample = gaitStep(dt, speed, !moving);
   const calls = [];
-  if (v.r > 0.05) {
+  if (moving) {
     if (!joy.pos && mapLoc) joy.pos = { lat: mapLoc.lat, lng: mapLoc.lng };
     if (joy.pos) {
-      const dist = JOY_SPEED * v.r * dt;
+      const dist = speed * dt;
       const lat = joy.pos.lat + (-v.y * dist) / 111320;
       const lng = joy.pos.lng + (v.x * dist) / ((111320 * Math.cos(lat * Math.PI / 180)) || 1);
       joy.pos = { lat, lng };
+      joy.distance += dist;
+    }
+  }
+  if (now - joy.gpsAt >= JOY_GPS_INTERVAL) {
+    joy.gpsAt = now;
+    if (joy.pos) {
       calls.push(api('/api/shell/location', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ latitude: lat, longitude: lng }),
+        body: JSON.stringify({
+          latitude: joy.pos.lat,
+          longitude: joy.pos.lng,
+          speed,
+          altitude: joy.altitude + altitudeOffset(joy.distance),
+        }),
       }));
     }
   }
   calls.push(api('/api/shell/accelerometer', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      x: v.x * 1.2 + noise(0.15),
-      y: -v.y * 1.2 + noise(0.15),
-      z: 9.8 + noise(0.25),
-    }),
+    body: JSON.stringify(sample.accelerometer),
   }));
   calls.push(api('/api/shell/gyroscope', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      x: noise(0.06),
-      y: noise(0.06),
-      z: v.x * 0.4 + noise(0.06),
-    }),
+    body: JSON.stringify(sample.gyroscope),
   }));
   try {
     const results = await Promise.all(calls);
@@ -1733,7 +1800,7 @@ async function joyTick() {
     stopJoystick();
     return;
   }
-  if (joy.active) joy.timer = setTimeout(joyTick, 1000);
+  if (joy.active) joy.timer = setTimeout(joyTick, JOY_TICK);
 }
 
 function startJoystick(event) {
@@ -1745,11 +1812,15 @@ function startJoystick(event) {
   const el = $('joystick');
   joy.active = true;
   joy.pos = mapLoc ? { lat: mapLoc.lat, lng: mapLoc.lng } : null;
+  const loc = (shellState && shellState.location) || {};
+  joy.altitude = Number.isFinite(Number(loc.altitude)) ? Number(loc.altitude) : 0;
+  joy.distance = 0;
   joy.lastAt = Date.now();
+  joy.gpsAt = joy.lastAt;
   el.classList.add('dragging');
   try { el.setPointerCapture(event.pointerId); } catch (e) {}
   setJoystickFromEvent(event);
-  joy.timer = setTimeout(joyTick, 1000);
+  joy.timer = setTimeout(joyTick, JOY_TICK);
 }
 
 async function idleNoiseTick() {
@@ -1757,34 +1828,35 @@ async function idleNoiseTick() {
   if (!(runActive || runPaused) || !shellConnected || !mapLoc) return;
   idleNoiseBusy = true;
   try {
-    const jitter = (scale) => (Math.random() * 2 - 1) * scale;
-    const latitude = mapLoc.lat + jitter(0.03) / 111320;
-    const longitude = mapLoc.lng + jitter(0.03) / ((111320 * Math.cos(mapLoc.lat * Math.PI / 180)) || 1);
-    const results = await Promise.all([
-      api('/api/shell/location', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ latitude, longitude }),
-      }),
+    const now = Date.now();
+    advanceGaitHeading(null, 0.1);
+    const sample = gaitStep(0.1, 0, true);
+    const calls = [
       api('/api/shell/accelerometer', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          x: 0.1 + jitter(0.03),
-          y: 0.2 + jitter(0.03),
-          z: 9.8 + jitter(0.06),
-        }),
+        body: JSON.stringify(sample.accelerometer),
       }),
       api('/api/shell/gyroscope', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          x: jitter(0.015),
-          y: jitter(0.015),
-          z: 0.01 + jitter(0.015),
-        }),
+        body: JSON.stringify(sample.gyroscope),
       }),
-    ]);
+    ];
+    if (now - idleGpsAt >= 1000) {
+      idleGpsAt = now;
+      const jitter = (scale) => (Math.random() * 2 - 1) * scale;
+      const latitude = mapLoc.lat + jitter(0.03) / 111320;
+      const longitude = mapLoc.lng + jitter(0.03) / ((111320 * Math.cos(mapLoc.lat * Math.PI / 180)) || 1);
+      const loc = (shellState && shellState.location) || {};
+      const altitude = Number.isFinite(Number(loc.altitude)) ? Number(loc.altitude) : 0;
+      calls.push(api('/api/shell/location', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ latitude, longitude, speed: 0, altitude }),
+      }));
+    }
+    const results = await Promise.all(calls);
     renderState(results[results.length - 1]);
   } catch (e) {
   } finally {
@@ -2756,7 +2828,7 @@ window.addEventListener('resize', () => {
   requestAnimationFrame(drawSensorCharts);
   layoutMini();
 });
-setInterval(idleNoiseTick, 1000);
+setInterval(idleNoiseTick, 100);
 setInterval(renderNotices, 500);
 
 async function init() {

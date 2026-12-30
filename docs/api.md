@@ -39,6 +39,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop, offsetRange }` |
 | `path` | array | 自动跑实际经过的轨迹 `[[latitude, longitude], ...]`，约每秒记录一点，关闭 GPS 时仍记录 |
 | `latitude`、`longitude` | number | 当前生成的位置 |
+| `altitude` | number | 当前模拟海拔，随里程平滑变化，以启动时的 GPS 海拔为基准 |
 | `speed`、`currentPace`、`averagePace` | number \| null | 当前速度与配速，单位 m/s、秒/公里 |
 | `traveled`、`elapsed` | number | 里程（米）与耗时（秒） |
 | `routeS`、`routeLength` | number | 跟随路线进度与长度 |
@@ -327,6 +328,8 @@ token 失效或学校后端不对会在这里报错。
 | `gps.clock.noise` | number | 否 | GPS 时钟噪声，毫秒，0-60000，间隔在均值 ± 噪声内均匀随机，默认 0 |
 | `gps.positionNoise` | number | 否 | GPS 位置噪声半径，米，0-1000；大于 0 时推送位置总会偏离基准位置，默认 0 |
 | `gps.accuracyNoise` | number | 否 | GPS 精度噪声幅度，米，0-1000；噪声均匀分布，默认 0 |
+| `gps.speedNoise` | number | 否 | GPS 速度噪声幅度，m/s，0-1000；噪声均匀分布，结果不小于 0，默认 0 |
+| `gps.altitudeNoise` | number | 否 | GPS 海拔噪声幅度，米，0-1000；噪声均匀分布，默认 0 |
 | `accelerometer` | object | 否 | 加速度计配置 `{ enabled, clock, noise }`，字段含义同上，默认启用、均值 1000、噪声 0 |
 | `gyroscope` | object | 否 | 陀螺仪配置 `{ enabled, clock, noise }`，字段含义同上，默认启用、均值 1000、噪声 0 |
 
