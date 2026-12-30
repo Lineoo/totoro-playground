@@ -208,7 +208,8 @@ pre {
 label, .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
 .guide-route-row { display: flex; gap: 6px; }
 .guide-route-row select { flex: 1; min-width: 0; }
-.guide-add { flex: none; padding: 0 12px; font-size: 18px; line-height: 1; }
+.guide-add { flex: none; padding: 0 12px; font-size: 12px; line-height: 1; }
+.guide-delete { flex: none; padding: 0 12px; font-size: 12px; line-height: 1; }
 label.check { flex-direction: row; align-items: center; gap: 6px; margin: 0; color: var(--ink); }
 .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
 .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
@@ -414,6 +415,8 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
 }
 
 .joy-panel { display: flex; align-items: center; gap: 16px; padding: 4px 0; }
+#runSimple .joy-info { flex: 1; }
+.simple-auto { flex: none; padding: 7px 9px; font-size: 12px; white-space: nowrap; }
 .joystick {
   position: relative;
   flex: none;
@@ -454,9 +457,9 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
 .auto-panel { padding: 2px 0; }
 .pace-input { display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .pace-input input { width: 64px; }
-.auto-state { margin: 10px 0 8px; }
+.auto-state { margin: 0 0 8px; }
 .auto-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 8px; }
-.auto-hint { min-height: 36px; margin: 0 0 4px; }
+.auto-hint { margin: 0 0 4px; }
 
 .wide {
   width: 100%;
@@ -593,7 +596,7 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
 }
 .sub-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .sub-tab:hover { filter: none; color: var(--ink); }
-.sub-body { min-height: 96px; max-height: 380px; overflow-y: auto; padding-right: 2px; }
+.sub-body { min-height: 96px; max-height: 240px; overflow-y: auto; padding-right: 2px; }
 
 .mini-panel {
   position: fixed;

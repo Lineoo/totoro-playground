@@ -143,18 +143,18 @@
             <span>引导路线</span>
             <div class="guide-route-row">
               <select id="guideSelect" disabled><option value="">--</option></select>
-              <button id="guideAdd" class="guide-add" type="button" title="新建引导路线" aria-label="新建引导路线">+</button>
+              <button id="guideAdd" class="guide-add" type="button" title="新建引导路线" aria-label="新建引导路线">新建</button>
+              <button id="guideDelete" class="danger guide-delete" type="button" title="删除当前引导路线" aria-label="删除当前引导路线" disabled>删除</button>
             </div>
           </div>
           <div class="row2">
-            <label>外力 0-1
+            <label>外力
               <input id="autoExternalForce" type="number" min="0" max="1" step="0.05" value="0.5">
             </label>
-            <label>内力 0-1
+            <label>内力
               <input id="autoInternalForce" type="number" min="0" max="1" step="0.05" value="0.35">
             </label>
           </div>
-          <p class="hint">外力牵引引导点，内力保持平滑并回弹原路线；配置随当前引导路线保存在浏览器本地。</p>
           <label>跑步模式
             <select id="runMode">
               <option value="0">0 阳光跑任务</option>
@@ -163,7 +163,6 @@
             </select>
           </label>
           <label class="check"><input type="checkbox" data-face-checks> 保留人脸检查</label>
-          <p class="hint">不勾选时开跑会跳过页面的起跑、中途和终点人脸检查。</p>
           <div class="placeholder-note">路线和跑步模式来自 shell 当前任务，开跑时会带上所选路线。引导路线保存在浏览器本地，自动跟随需要选中一条引导路线。</div>
           <button id="startRunBtn" class="wide" data-action="startRun">开始跑步</button>
         </section>
@@ -198,6 +197,16 @@
             <div class="metric"><span class="metric-label">拟合度</span><span id="metricFit" class="metric-value">--</span></div>
           </div>
         </section>
+        <section class="panel" id="autoPanel" hidden>
+          <h2>自动跑</h2>
+          <div id="autoState" class="badges auto-state"></div>
+          <div class="run-metrics auto-metrics">
+            <div class="metric"><span class="metric-label">瞬时配速</span><span id="autoPaceNow" class="metric-value">--</span></div>
+            <div class="metric"><span class="metric-label">自动平均配速</span><span id="autoPaceAvg" class="metric-value">--</span></div>
+            <div class="metric"><span class="metric-label">自动里程</span><span id="autoDistance" class="metric-value">--</span></div>
+          </div>
+          <p id="autoHint" class="hint auto-hint">自动跑由 shell 执行，关闭页面后仍会继续。开始跑步后可沿当前路线自动跟随。</p>
+        </section>
         <section class="panel ops">
           <div class="sub-tabs" id="runTabs">
             <button class="sub-tab active" data-run-tab="simple">简易</button>
@@ -212,8 +221,9 @@
               </div>
               <div class="joy-info">
                 <div id="joystickSpeed" class="joy-speed">0.0 m/s</div>
-                <div id="joystickHint" class="hint">开始跑步后拖动摇杆，按跑步速度移动 GPS。</div>
+                <div id="joystickHint" class="hint">开始跑步后拖动</div>
               </div>
+              <button id="autoToggleBtn" class="simple-auto" type="button" disabled>开始自动跑</button>
             </div>
             <div id="runAuto" class="auto-panel" hidden>
               <div class="row2">
@@ -237,26 +247,12 @@
                   <input id="autoStopDuration" type="number" min="1" max="300" step="1" value="15">
                 </label>
               </div>
-              <p class="hint">停顿平均间隔设为 0 可关闭，实际停顿时长在设定值的一半到一倍半之间随机。自动跟随路线独立于下发路线。引导路线的外力与内力、引导点均在“设置”页配置。</p>
+              <p class="hint">引导路线的外力与内力、引导点在“设置”页配置。</p>
               <label class="check"><input id="autoLoop" type="checkbox" checked> 到路线终点后循环跟随</label>
-              <div id="autoState" class="badges auto-state"></div>
-              <div class="run-metrics auto-metrics">
-                <div class="metric"><span class="metric-label">瞬时配速</span><span id="autoPaceNow" class="metric-value">--</span></div>
-                <div class="metric"><span class="metric-label">自动平均配速</span><span id="autoPaceAvg" class="metric-value">--</span></div>
-                <div class="metric"><span class="metric-label">自动里程</span><span id="autoDistance" class="metric-value">--</span></div>
-                <div class="metric"><span class="metric-label">路线进度</span><span id="autoProgress" class="metric-value">--</span></div>
-                <div class="metric"><span class="metric-label">传感器</span><span id="autoSensors" class="metric-value">--</span></div>
-              </div>
-              <p id="autoHint" class="hint auto-hint">自动跑由 shell 执行，关闭页面后仍会继续。开始跑步后可沿当前路线自动跟随。</p>
-              <div class="buttons">
-                <button id="autoStartBtn" type="button">开始自动跟随</button>
-                <button id="autoStopBtn" type="button" class="ghost">停止自动</button>
-                <button id="autoClearGuides" type="button" class="ghost" disabled>清除引导点</button>
-              </div>
             </div>
             <div id="runAdvanced" hidden>
               <label class="check"><input type="checkbox" data-face-checks> 保留人脸检查</label>
-              <p class="hint">和设置页的选项同步，下次开始跑步时生效。</p>
+              <p class="hint">下次开始跑步时生效。</p>
               <label class="check"><input id="muteGps" type="checkbox"> 关闭 GPS 定位信号</label>
               <label class="check"><input id="muteSensors" type="checkbox"> 关闭传感器信号</label>
               <p class="hint">模拟手机熄屏：只暂停向小程序注入信号，自动跟随本身继续运行。</p>

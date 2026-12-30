@@ -1094,11 +1094,13 @@ function updateControls() {
   const inRun = runActive || runPaused;
   const autoOn = autorunRunning();
   const guideReady = !!selectedGuideGroup();
+  const autoToggle = $('autoToggleBtn');
   $('startRunBtn').textContent = inRun ? '继续跑步' : '开始跑步';
   $('startRunBtn').disabled = !shellConnected || !loggedIn;
   $('runStopBtn').disabled = !inRun || runStopping;
-  $('autoStartBtn').disabled = !runActive || autoOn || !guideReady;
-  $('autoStopBtn').disabled = !autoOn;
+  autoToggle.textContent = autoOn ? '停止自动跑' : '开始自动跑';
+  autoToggle.disabled = autoOn ? false : (!runActive || !guideReady);
+  $('guideDelete').disabled = !guideReady || autoOn;
   $('autoExternalForce').disabled = !guideReady;
   $('autoInternalForce').disabled = !guideReady;
   $('loginBtn').hidden = loggedIn;
@@ -1533,8 +1535,8 @@ function updateJoystickInfo() {
   const hint = $('joystickHint');
   if (hint) {
     hint.textContent = runActive
-      ? '拖动摇杆控制方向，松开停止。'
-      : (runPaused ? '已暂停，可拖动摇杆沿路线移动恢复跑步。' : '开始跑步后拖动摇杆，按跑步速度移动 GPS。');
+      ? '拖动控制方向'
+      : (runPaused ? '暂停中，拖动恢复' : '开始跑步后拖动');
   }
 }
 
@@ -1621,7 +1623,7 @@ async function joyTick() {
 function startJoystick(event) {
   if (event.button !== undefined && event.button !== 0) return;
   if (!runActive && !runPaused) { notice('先开始跑步，再使用摇杆', 'err'); return; }
-  if (autorunRunning()) { notice('自动跟随运行中，先停止自动再使用摇杆', 'err'); return; }
+  if (autorunRunning()) { notice('自动跑运行中，请先停止自动跑再使用摇杆', 'err'); return; }
   if (!shellConnected) { notice('Shell 未连接', 'err'); return; }
   event.preventDefault();
   const el = $('joystick');
@@ -1906,6 +1908,27 @@ function createGuideGroup() {
   notice('已新建 ' + group.name, 'ok');
 }
 
+function deleteGuideGroup() {
+  const idn = currentRouteIdentity();
+  const entry = guideEntry(idn);
+  const group = selectedGuideGroup();
+  if (!idn || !entry || !group) return;
+  if (autorunRunning()) {
+    notice('自动跑运行中，请先停止自动跑', 'err');
+    return;
+  }
+  if (!confirm(`删除引导路线“${group.name}”？`)) return;
+  entry.groups = entry.groups.filter((g) => g.id !== group.id);
+  if (!entry.groups.length) delete guideStore.routes[idn.key];
+  activeGuideId = '';
+  snake = null;
+  localRouteKey = '';
+  guideStore.recent = null;
+  writeGuideStore();
+  refreshGuideSelection();
+  notice('已删除 ' + group.name, 'ok');
+}
+
 function ensureSnake() {
   const route = currentAutoRoute();
   if (!route) return null;
@@ -2076,7 +2099,7 @@ async function startAuto() {
   autoPathTimer = null;
   autoPathDirty = false;
   await postAuto({ action: 'start', ...readAutoConfig(), path: localFollowPath });
-  notice('自动跟随已开始', 'ok');
+  notice('自动跑已开始', 'ok');
 }
 
 async function stopAuto(message) {
@@ -2085,13 +2108,14 @@ async function stopAuto(message) {
   autoPathTimer = null;
   autoPathDirty = false;
   await postAuto({ action: 'stop' });
-  notice(message || '自动跟随已停止', 'ok');
+  notice(message || '自动跑已停止', 'ok');
 }
 
 function updateAutoUi() {
   syncAutoConfig();
   const stateEl = $('autoState');
   if (!stateEl) return;
+  $('autoPanel').hidden = !autorunRunning();
   const ar = autorunState();
   const route = currentAutoRoute();
   const guideGroup = selectedGuideGroup();
@@ -2111,16 +2135,13 @@ function updateAutoUi() {
   if (guideCount) badges.push(badge('引导点 ' + guideCount, 'info'));
   stateEl.innerHTML = badges.join('');
   const s = ar && ar.running ? ar : null;
-  $('autoClearGuides').disabled = !guideCount;
   $('autoPaceNow').textContent = s && s.currentPace ? formatPace(s.currentPace) : '--';
   $('autoPaceAvg').textContent = s && s.averagePace ? formatPace(s.averagePace) : '--';
   $('autoDistance').textContent = s ? (s.traveled >= 1000 ? (s.traveled / 1000).toFixed(2) + ' km' : Math.round(s.traveled) + ' m') : '--';
-  $('autoProgress').textContent = s && s.routeLength > 0 ? Math.round((s.routeS / s.routeLength) * 100) + '%' : '--';
-  $('autoSensors').textContent = s ? (shellState && shellState.signals && !shellState.signals.sensors ? '已关闭' : '模拟中') : '--';
   if (s) {
     const stop = s.stopped ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
     const name = route ? route.name || route.id || '--' : '--';
-    $('autoHint').textContent = `路线 ${name} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。选中引导路线后可在“设置”页地图编辑引导点。`;
+    $('autoHint').textContent = `路线 ${name} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。`;
     return;
   }
   if (ar && ar.message) {
@@ -2360,17 +2381,15 @@ $('runMode').addEventListener('change', () => {
   if (tab === 'home' && step === 2) refreshRoute(true);
 });
 
-$('autoStartBtn').addEventListener('click', async () => {
-  try { await startAuto(); } catch (e) { notice(e.message, 'err'); }
-});
-$('autoStopBtn').addEventListener('click', async () => {
-  try { await stopAuto('已停止自动跟随'); } catch (e) { notice(e.message, 'err'); }
-});
-$('autoClearGuides').addEventListener('click', () => {
-  if (!snake || !selectedGuideGroup()) return;
-  snake.clearGuides();
-  updateLocalRoute();
-  notice('已清除引导点', 'ok');
+$('guideDelete').addEventListener('click', deleteGuideGroup);
+
+$('autoToggleBtn').addEventListener('click', async () => {
+  try {
+    if (autorunRunning()) await stopAuto('自动跑已停止');
+    else await startAuto();
+  } catch (e) {
+    notice(e.message, 'err');
+  }
 });
 for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
 for (const id of ['autoExternalForce', 'autoInternalForce']) $(id).addEventListener('input', applyAutoForces);
