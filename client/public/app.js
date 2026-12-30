@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const RUN_TYPES = { 0: '阳光跑任务', 2: '自由跑', 3: '自助耐力跑' };
 const PHONE_KEY = 'totoro-playground.phone';
+const GUIDE_STORE_KEY = 'totoro-playground.guides';
 const UA_FIELDS = [
   ['brand', '品牌', 'Xiaomi'],
   ['model', '型号', 'Xiaomi 14'],
@@ -77,6 +78,9 @@ let stateRevision = -1;
 let routeLoading = false;
 let routeQueued = false;
 let routeData = null;
+let guideStore = readGuideStore();
+let activeGuideKey = '';
+let activeGuideId = '';
 const JOY_SPEED = 3;
 const joy = { x: 0, y: 0, active: false, timer: null, pos: null, lastAt: 0 };
 let idleNoiseBusy = false;
@@ -1089,11 +1093,14 @@ async function runAction(action) {
 function updateControls() {
   const inRun = runActive || runPaused;
   const autoOn = autorunRunning();
+  const guideReady = !!selectedGuideGroup();
   $('startRunBtn').textContent = inRun ? '继续跑步' : '开始跑步';
   $('startRunBtn').disabled = !shellConnected || !loggedIn;
   $('runStopBtn').disabled = !inRun || runStopping;
-  $('autoStartBtn').disabled = !runActive || autoOn;
+  $('autoStartBtn').disabled = !runActive || autoOn || !guideReady;
   $('autoStopBtn').disabled = !autoOn;
+  $('autoExternalForce').disabled = !guideReady;
+  $('autoInternalForce').disabled = !guideReady;
   $('loginBtn').hidden = loggedIn;
   $('loginBtn').disabled = !shellConnected || startBusy;
   $('logoutBtn').hidden = !loggedIn;
@@ -1116,11 +1123,11 @@ function updateControls() {
 
 function updateMapToolbar() {
   const running = isRunningMode();
-  const autoOn = autorunRunning();
+  const canGuide = !!selectedGuideGroup();
   if (mapTool === 'direct' && running) mapTool = 'drag';
-  if (mapTool.startsWith('guide-') && !autoOn) mapTool = 'drag';
+  if (mapTool === 'guide-edit' && !canGuide) mapTool = 'drag';
   $('mapDirectBtn').disabled = running;
-  $('mapGuideEditBtn').disabled = !autoOn;
+  $('mapGuideEditBtn').disabled = !canGuide;
   $('browserLocateBtn').disabled = !shellConnected || running;
   for (const btn of document.querySelectorAll('[data-map-tool]')) {
     const active = btn.dataset.mapTool === mapTool;
@@ -1250,6 +1257,8 @@ function ensureMap() {
       return;
     }
     mapView = L.map('map', { preferCanvas: true }).setView([mapLoc ? mapLoc.lat : 32, mapLoc ? mapLoc.lng : 118], 16);
+    mapView.createPane('guideFollow');
+    mapView.getPane('guideFollow').style.zIndex = 450;
     const satellite = L.tileLayer('https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
       maxZoom: 19,
       maxNativeZoom: 18,
@@ -1286,7 +1295,6 @@ function ensureMap() {
     mapView.on('click', (event) => {
       if (tab !== 'home') return;
       if (mapTool === 'guide-edit') {
-        if (!autorunRunning()) return;
         addAutoGuide(event.latlng.lat, event.latlng.lng);
         return;
       }
@@ -1332,10 +1340,15 @@ function renderRoute(data, fit) {
       color: index === selected ? '#07c160' : '#3388ff',
       weight: index === selected ? 5 : 3,
       opacity: index === selected ? 0.95 : 0.45,
+      dashArray: index === selected ? '12 8' : null,
     }).addTo(routeLayer);
   });
-  if (fit && routeLayer.getLayers().length) {
-    mapView.fitBounds(L.featureGroup(routeLayer.getLayers()).getBounds(), { padding: [20, 20] });
+  if (fit) {
+    const route = data.routes[selected];
+    const points = route && Array.isArray(route.points) ? route.points : [];
+    if (points.length >= 2) {
+      mapView.fitBounds(L.latLngBounds(points), { padding: [24, 24], maxZoom: 18 });
+    }
   }
 }
 
@@ -1358,7 +1371,7 @@ function renderAutoTrail(autorun) {
   const followKey = String(localPathVersion);
   if (followKey !== autoFollowKey) {
     autoFollowKey = followKey;
-    if (!autoFollowLine) autoFollowLine = L.polyline([], { color: '#8e44ad', weight: 3, opacity: 0.7 }).addTo(mapView);
+    if (!autoFollowLine) autoFollowLine = L.polyline([], { color: '#00e5ff', weight: 4, opacity: 0.95, pane: 'guideFollow' }).addTo(mapView);
     autoFollowLine.setLatLngs(localFollowPath);
   }
   renderGuideMarkers();
@@ -1433,6 +1446,7 @@ async function refreshRoute(fit) {
     routeData = null;
     renderRoute(null);
     renderRouteInfo(null, '请先连接 shell 并登录');
+    refreshGuideSelection();
     return;
   }
   if (routeLoading) { routeQueued = true; return; }
@@ -1443,11 +1457,12 @@ async function refreshRoute(fit) {
     routeData = data;
     renderRoute(data, !!fit);
     renderRouteInfo(data, null);
-    syncLocalRoute();
+    refreshGuideSelection();
   } catch (e) {
     routeData = null;
     renderRoute(null);
     renderRouteInfo(null, e.message);
+    refreshGuideSelection();
   } finally {
     routeLoading = false;
     if (routeQueued) {
@@ -1476,7 +1491,10 @@ async function setLocationFromMap(latitude, longitude) {
 }
 
 function addAutoGuide(latitude, longitude) {
-  if (!autorunRunning()) return;
+  if (!selectedGuideGroup()) {
+    notice('请先在“设置”中选择引导路线', 'err');
+    return;
+  }
   if (!ensureSnake()) {
     notice('当前没有可跟随的路线', 'err');
     return;
@@ -1708,6 +1726,186 @@ function routeSignature(route) {
   return `${route.id || route.name || ''}|${points.length}|${first[0]}|${first[1]}|${last[0]}|${last[1]}`;
 }
 
+function readGuideStore() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GUIDE_STORE_KEY) || 'null');
+    if (raw && typeof raw === 'object' && raw.routes && typeof raw.routes === 'object') {
+      if (raw.forces && raw.recent) {
+        const entry = raw.routes[JSON.stringify([raw.recent.taskId, raw.recent.routeId])];
+        const group = entry && Array.isArray(entry.groups)
+          ? entry.groups.find((g) => g.id === raw.recent.groupId)
+          : null;
+        if (group) {
+          const externalForce = Number(raw.forces.externalForce);
+          const internalForce = Number(raw.forces.internalForce);
+          if (Number.isFinite(externalForce)) group.externalForce = externalForce;
+          if (Number.isFinite(internalForce)) group.internalForce = internalForce;
+        }
+      }
+      return {
+        routes: raw.routes,
+        recent: raw.recent && typeof raw.recent === 'object' ? raw.recent : null,
+      };
+    }
+  } catch (e) {}
+  return { routes: {}, recent: null };
+}
+
+function writeGuideStore() {
+  try {
+    localStorage.setItem(GUIDE_STORE_KEY, JSON.stringify(guideStore));
+  } catch (e) {}
+}
+
+function currentRouteIdentity() {
+  const route = currentAutoRoute();
+  if (!route) return null;
+  const task = routeData.task || {};
+  const taskId = String(task.id || task.name || '');
+  const routeId = String(route.id || route.name || '');
+  if (!taskId || !routeId) return null;
+  return { key: JSON.stringify([taskId, routeId]), taskId, routeId };
+}
+
+function guideEntry(identity) {
+  const idn = identity || currentRouteIdentity();
+  if (!idn) return null;
+  const entry = guideStore.routes[idn.key];
+  return entry && Array.isArray(entry.groups) ? entry : null;
+}
+
+function ensureGuideEntry(identity) {
+  let entry = guideEntry(identity);
+  if (!entry) {
+    entry = { groups: [] };
+    guideStore.routes[identity.key] = entry;
+  }
+  return entry;
+}
+
+function applyGuideForces(group) {
+  if (!group) return;
+  for (const [key, id] of [['externalForce', 'autoExternalForce'], ['internalForce', 'autoInternalForce']]) {
+    const value = Number(group[key]);
+    if (Number.isFinite(value)) $(id).value = value;
+  }
+}
+
+function selectedGuideGroup() {
+  const idn = currentRouteIdentity();
+  if (!idn || activeGuideKey !== idn.key || !activeGuideId) return null;
+  const entry = guideEntry(idn);
+  const group = entry && entry.groups.find((g) => g.id === activeGuideId);
+  return group && Array.isArray(group.points) ? group : null;
+}
+
+function renderGuideSelect() {
+  const select = $('guideSelect');
+  const add = $('guideAdd');
+  if (!select || !add) return;
+  const idn = currentRouteIdentity();
+  if (!idn) {
+    select.innerHTML = '<option value="">无路线</option>';
+    select.disabled = true;
+    add.disabled = true;
+    return;
+  }
+  const entry = guideEntry(idn);
+  const groups = entry ? entry.groups : [];
+  const selected = activeGuideKey === idn.key && groups.some((g) => g.id === activeGuideId) ? activeGuideId : '';
+  const options = groups.map((g) => {
+    const count = Array.isArray(g.points) ? g.points.length : 0;
+    return `<option value="${esc(g.id)}"${g.id === selected ? ' selected' : ''}>${esc(g.name || '引导路线')} (${count})</option>`;
+  }).join('');
+  select.innerHTML = `<option value="">${groups.length ? '未选择' : '无引导路线'}</option>${options}`;
+  select.disabled = false;
+  add.disabled = false;
+}
+
+function refreshGuideSelection() {
+  const idn = currentRouteIdentity();
+  if (!idn) {
+    activeGuideKey = '';
+    activeGuideId = '';
+    snake = null;
+    localRouteKey = '';
+    localFollowPath = [];
+    localPathVersion++;
+    renderGuideSelect();
+    renderAutoTrail(autorunState());
+    updateAutoUi();
+    updateControls();
+    return;
+  }
+  if (activeGuideKey !== idn.key) {
+    activeGuideKey = idn.key;
+    activeGuideId = '';
+    snake = null;
+    localRouteKey = '';
+  }
+  if (!selectedGuideGroup()) {
+    const recent = guideStore.recent;
+    const entry = guideEntry(idn);
+    const group = recent && recent.taskId === idn.taskId && recent.routeId === idn.routeId && entry
+      ? entry.groups.find((g) => g.id === recent.groupId)
+      : null;
+    if (group) {
+      activeGuideId = group.id;
+      applyGuideForces(group);
+      snake = null;
+      localRouteKey = '';
+    }
+  }
+  if (!selectedGuideGroup()) {
+    snake = null;
+    localRouteKey = '';
+    localFollowPath = [];
+    localPathVersion++;
+  } else if (!snake) {
+    ensureSnake();
+  }
+  renderGuideSelect();
+  renderAutoTrail(autorunState());
+  updateAutoUi();
+  updateControls();
+}
+
+function selectGuideGroup(groupId) {
+  const idn = currentRouteIdentity();
+  if (!idn) return;
+  const entry = guideEntry(idn);
+  const group = groupId && entry ? entry.groups.find((g) => g.id === groupId) : null;
+  activeGuideKey = idn.key;
+  activeGuideId = group ? group.id : '';
+  snake = null;
+  localRouteKey = '';
+  guideStore.recent = group ? { taskId: idn.taskId, routeId: idn.routeId, groupId: group.id } : null;
+  writeGuideStore();
+  applyGuideForces(group);
+  refreshGuideSelection();
+  if (group && autorunRunning()) updateLocalRoute();
+}
+
+function createGuideGroup() {
+  const idn = currentRouteIdentity();
+  if (!idn) return;
+  const entry = ensureGuideEntry(idn);
+  let index = entry.groups.length + 1;
+  const names = new Set(entry.groups.map((g) => g.name));
+  while (names.has('引导路线 ' + index)) index++;
+  const group = {
+    id: 'guide-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+    name: '引导路线 ' + index,
+    points: [],
+    externalForce: readAutoForce('autoExternalForce'),
+    internalForce: readAutoForce('autoInternalForce'),
+    updatedAt: Date.now(),
+  };
+  entry.groups.push(group);
+  selectGuideGroup(group.id);
+  notice('已新建 ' + group.name, 'ok');
+}
+
 function ensureSnake() {
   const route = currentAutoRoute();
   if (!route) return null;
@@ -1715,6 +1913,8 @@ function ensureSnake() {
   if (snake && localRouteKey === key) return snake;
   localRouteKey = key;
   snake = new Snake(route.points);
+  const group = selectedGuideGroup();
+  if (group && group.points.length) snake.setGuides(group.points);
   const externalForce = readAutoForce('autoExternalForce');
   const internalForce = readAutoForce('autoInternalForce');
   if (externalForce !== null && internalForce !== null) snake.setForces(externalForce, internalForce);
@@ -1756,27 +1956,37 @@ async function flushAutoPath() {
 function updateLocalRoute(send = true) {
   localFollowPath = snake ? snake.path() : [];
   localPathVersion++;
+  const idn = currentRouteIdentity();
+  const group = selectedGuideGroup();
+  if (idn && group && snake) {
+    group.points = snake.guidePoints();
+    const externalForce = readAutoForce('autoExternalForce');
+    const internalForce = readAutoForce('autoInternalForce');
+    if (externalForce !== null) group.externalForce = externalForce;
+    if (internalForce !== null) group.internalForce = internalForce;
+    group.updatedAt = Date.now();
+    guideStore.recent = { taskId: idn.taskId, routeId: idn.routeId, groupId: group.id };
+    writeGuideStore();
+    renderGuideSelect();
+  }
   renderAutoTrail(autorunState());
   updateAutoUi();
   if (send) scheduleAutoPathSync();
 }
 
-function syncLocalRoute() {
-  if (!snake) return;
-  const route = currentAutoRoute();
-  if (!route || routeSignature(route) === localRouteKey) return;
-  ensureSnake();
-  updateLocalRoute();
-}
-
 function applyAutoForces() {
   clearTimeout(autoForceTimer);
+  const group = selectedGuideGroup();
+  if (!group) return;
+  const externalForce = readAutoForce('autoExternalForce');
+  const internalForce = readAutoForce('autoInternalForce');
+  if (externalForce === null || internalForce === null) return;
+  group.externalForce = externalForce;
+  group.internalForce = internalForce;
+  writeGuideStore();
   autoForceTimer = setTimeout(() => {
     autoForceTimer = null;
     if (!snake) return;
-    const externalForce = readAutoForce('autoExternalForce');
-    const internalForce = readAutoForce('autoInternalForce');
-    if (externalForce === null || internalForce === null) return;
     if (!snake.setForces(externalForce, internalForce)) return;
     updateLocalRoute();
   }, 120);
@@ -1856,6 +2066,7 @@ function applyAutoSettings() {
 async function startAuto() {
   if (autorunRunning()) return;
   if (!runActive || !shellState || !shellConnected) throw new Error('请先开始跑步');
+  if (!selectedGuideGroup()) throw new Error('请先在“设置”中选择引导路线');
   const current = ensureSnake();
   if (!current) throw new Error('当前没有可跟随的路线');
   localFollowPath = current.path();
@@ -1883,6 +2094,7 @@ function updateAutoUi() {
   if (!stateEl) return;
   const ar = autorunState();
   const route = currentAutoRoute();
+  const guideGroup = selectedGuideGroup();
   const guideCount = localGuidePoints().length;
   const badges = [];
   if (ar && ar.running) {
@@ -1894,6 +2106,8 @@ function updateAutoUi() {
     badges.push(badge('未启动', 'muted'));
     if (!route) badges.push(badge('没有路线', 'bad'));
   }
+  if (guideGroup) badges.push(badge(guideGroup.name, 'info'));
+  if (!guideGroup && route) badges.push(badge('未选引导路线', 'bad'));
   if (guideCount) badges.push(badge('引导点 ' + guideCount, 'info'));
   stateEl.innerHTML = badges.join('');
   const s = ar && ar.running ? ar : null;
@@ -1906,7 +2120,7 @@ function updateAutoUi() {
   if (s) {
     const stop = s.stopped ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
     const name = route ? route.name || route.id || '--' : '--';
-    $('autoHint').textContent = `路线 ${name} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。运行时点击地图添加引导点。`;
+    $('autoHint').textContent = `路线 ${name} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。选中引导路线后可在“设置”页地图编辑引导点。`;
     return;
   }
   if (ar && ar.message) {
@@ -1914,7 +2128,9 @@ function updateAutoUi() {
     return;
   }
   $('autoHint').textContent = route
-    ? `路线 ${route.name || route.id || '--'}，开始跑步后可自动跟随。`
+    ? guideGroup
+      ? `路线 ${route.name || route.id || '--'}，引导路线 ${guideGroup.name}，开始跑步后可自动跟随。`
+      : '请先在“设置”中选择引导路线，再开始跑步和自动跟随。'
     : '当前没有可跟随的路线，请先在“设置”中选择阳光跑任务和路线。';
 }
 
@@ -2130,9 +2346,15 @@ joystickEl.addEventListener('lostpointercapture', () => {
 $('routeSelect').addEventListener('change', () => {
   if (!routeData) return;
   routeData.lineDefaultIndex = $('routeSelect').selectedIndex;
-  renderRoute(routeData, false);
-  syncLocalRoute();
+  renderRoute(routeData, true);
+  refreshGuideSelection();
 });
+
+$('guideSelect').addEventListener('change', () => {
+  selectGuideGroup($('guideSelect').value);
+});
+
+$('guideAdd').addEventListener('click', createGuideGroup);
 
 $('runMode').addEventListener('change', () => {
   if (tab === 'home' && step === 2) refreshRoute(true);
@@ -2144,8 +2366,8 @@ $('autoStartBtn').addEventListener('click', async () => {
 $('autoStopBtn').addEventListener('click', async () => {
   try { await stopAuto('已停止自动跟随'); } catch (e) { notice(e.message, 'err'); }
 });
-$('autoClearGuides').addEventListener('click', async () => {
-  if (!snake) return;
+$('autoClearGuides').addEventListener('click', () => {
+  if (!snake || !selectedGuideGroup()) return;
   snake.clearGuides();
   updateLocalRoute();
   notice('已清除引导点', 'ok');

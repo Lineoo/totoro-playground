@@ -139,6 +139,22 @@
           <label>路线
             <select id="routeSelect" disabled><option>--</option></select>
           </label>
+          <div class="field">
+            <span>引导路线</span>
+            <div class="guide-route-row">
+              <select id="guideSelect" disabled><option value="">--</option></select>
+              <button id="guideAdd" class="guide-add" type="button" title="新建引导路线" aria-label="新建引导路线">+</button>
+            </div>
+          </div>
+          <div class="row2">
+            <label>外力 0-1
+              <input id="autoExternalForce" type="number" min="0" max="1" step="0.05" value="0.5">
+            </label>
+            <label>内力 0-1
+              <input id="autoInternalForce" type="number" min="0" max="1" step="0.05" value="0.35">
+            </label>
+          </div>
+          <p class="hint">外力牵引引导点，内力保持平滑并回弹原路线；配置随当前引导路线保存在浏览器本地。</p>
           <label>跑步模式
             <select id="runMode">
               <option value="0">0 阳光跑任务</option>
@@ -148,7 +164,7 @@
           </label>
           <label class="check"><input type="checkbox" data-face-checks> 保留人脸检查</label>
           <p class="hint">不勾选时开跑会跳过页面的起跑、中途和终点人脸检查。</p>
-          <div class="placeholder-note">路线和跑步模式来自 shell 当前任务，开跑时会带上所选路线。</div>
+          <div class="placeholder-note">路线和跑步模式来自 shell 当前任务，开跑时会带上所选路线。引导路线保存在浏览器本地，自动跟随需要选中一条引导路线。</div>
           <button id="startRunBtn" class="wide" data-action="startRun">开始跑步</button>
         </section>
       </aside>
@@ -221,15 +237,7 @@
                   <input id="autoStopDuration" type="number" min="1" max="300" step="1" value="15">
                 </label>
               </div>
-              <div class="row2">
-                <label>外力 0-1
-                  <input id="autoExternalForce" type="number" min="0" max="1" step="0.05" value="0.5">
-                </label>
-                <label>内力 0-1
-                  <input id="autoInternalForce" type="number" min="0" max="1" step="0.05" value="0.35">
-                </label>
-              </div>
-              <p class="hint">停顿平均间隔设为 0 可关闭，实际停顿时长在设定值的一半到一倍半之间随机。自动跟随路线独立于下发路线，自动跑运行时点击地图添加引导点：外力牵引引导点，内力保持平滑并回弹原路线。</p>
+              <p class="hint">停顿平均间隔设为 0 可关闭，实际停顿时长在设定值的一半到一倍半之间随机。自动跟随路线独立于下发路线。引导路线的外力与内力、引导点均在“设置”页配置。</p>
               <label class="check"><input id="autoLoop" type="checkbox" checked> 到路线终点后循环跟随</label>
               <div id="autoState" class="badges auto-state"></div>
               <div class="run-metrics auto-metrics">

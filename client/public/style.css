@@ -205,7 +205,10 @@ pre {
   overflow-wrap: anywhere;
 }
 
-label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+label, .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+.guide-route-row { display: flex; gap: 6px; }
+.guide-route-row select { flex: 1; min-width: 0; }
+.guide-add { flex: none; padding: 0 12px; font-size: 18px; line-height: 1; }
 label.check { flex-direction: row; align-items: center; gap: 6px; margin: 0; color: var(--ink); }
 .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
 .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
@@ -222,6 +225,7 @@ input[type="text"], input[type="number"], input[type="password"], select, textar
   font-size: 13px;
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid rgba(217, 114, 44, 0.25); border-color: var(--accent); }
+input:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 input[type="file"] { width: 100%; font-size: 12px; }
 textarea { resize: vertical; font-family: var(--mono); font-size: 12px; }
 
