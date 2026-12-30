@@ -249,7 +249,7 @@
               </div>
               <div class="row2">
                 <label>路线偏移半径 m
-                  <input id="autoOffsetRange" type="number" min="0" max="500" step="1" value="0">
+                  <input id="autoOffsetRange" type="number" min="0" max="500" step="1" value="3">
                 </label>
                 <label class="check"><input id="autoLoop" type="checkbox" checked> 到路线终点后循环跟随</label>
               </div>
@@ -258,9 +258,9 @@
             <div id="runAdvanced" hidden>
               <label class="check"><input type="checkbox" data-face-checks> 保留人脸检查</label>
               <p class="hint">下次开始跑步时生效。</p>
-              <label class="check"><input id="muteGps" type="checkbox"> 关闭 GPS 定位信号</label>
-              <label class="check"><input id="muteSensors" type="checkbox"> 关闭传感器信号</label>
-              <p class="hint">模拟手机熄屏：只暂停向小程序注入信号，自动跟随本身继续运行。</p>
+              <label class="check"><input id="muteGps" type="checkbox"> 关闭 GPS 推送</label>
+              <label class="check"><input id="muteSensors" type="checkbox"> 关闭传感器推送</label>
+              <p class="hint">只暂停向小程序推送，自动跑仍推进内部状态。</p>
             </div>
             <p id="runTabPlaceholder" class="muted" hidden></p>
           </div>
@@ -400,18 +400,37 @@
       </section>
 
       <section class="panel">
-        <h2>自动补推</h2>
-        <p class="hint">跑步期间由 shell 按间隔把当前位置和带噪声的传感器数据补推给页面。关闭时只发送手动注入的数据。</p>
+        <h2>传感器推送</h2>
+        <p class="hint">client 注入只更新 shell 状态，由这里的独立时钟推送给小程序；噪声为 0 时推送原值。</p>
+        <label class="check"><input id="sensorPushEnabled" type="checkbox" checked> 启用传感器推送</label>
         <div class="checks">
-          <label class="check"><input id="autoPushGps" type="checkbox"> 自动补推 GPS</label>
-          <label class="check"><input id="autoPushSensors" type="checkbox"> 自动补推传感器</label>
+          <label class="check"><input id="sensorPushGpsEnabled" type="checkbox" checked> GPS</label>
+          <div class="row2">
+            <label>时钟均值 ms<input id="sensorPushGpsClockMean" type="number" min="20" max="60000" step="10" value="1000"></label>
+            <label>时钟噪声 ms<input id="sensorPushGpsClockNoise" type="number" min="0" max="60000" step="10" value="0"></label>
+          </div>
+          <div class="row2">
+            <label>位置噪声 m<input id="sensorPushGpsPositionNoise" type="number" min="0" max="1000" step="0.1" value="0"></label>
+            <label>精度噪声 m<input id="sensorPushGpsAccuracyNoise" type="number" min="0" max="1000" step="0.1" value="0"></label>
+          </div>
         </div>
-        <div class="row3">
-          <label>GPS 间隔 ms<input id="autoPushGpsInterval" type="number" min="100" max="60000" step="100" value="1000"></label>
-          <label>传感器间隔 ms<input id="autoPushSensorInterval" type="number" min="100" max="60000" step="100" value="1000"></label>
-          <label>传感器噪声倍数<input id="autoPushJitter" type="number" min="0" max="5" step="0.1" value="1"></label>
+        <div class="checks">
+          <label class="check"><input id="sensorPushAccEnabled" type="checkbox" checked> 加速度计</label>
+          <div class="row3">
+            <label>时钟均值 ms<input id="sensorPushAccClockMean" type="number" min="20" max="60000" step="10" value="1000"></label>
+            <label>时钟噪声 ms<input id="sensorPushAccClockNoise" type="number" min="0" max="60000" step="10" value="0"></label>
+            <label>噪声<input id="sensorPushAccNoise" type="number" min="0" max="1000" step="0.01" value="0"></label>
+          </div>
         </div>
-        <button data-action="autoPush">应用自动补推配置</button>
+        <div class="checks">
+          <label class="check"><input id="sensorPushGyroEnabled" type="checkbox" checked> 陀螺仪</label>
+          <div class="row3">
+            <label>时钟均值 ms<input id="sensorPushGyroClockMean" type="number" min="20" max="60000" step="10" value="1000"></label>
+            <label>时钟噪声 ms<input id="sensorPushGyroClockNoise" type="number" min="0" max="60000" step="10" value="0"></label>
+            <label>噪声<input id="sensorPushGyroNoise" type="number" min="0" max="1000" step="0.01" value="0"></label>
+          </div>
+        </div>
+        <button data-action="sensorPush">应用传感器推送配置</button>
       </section>
 
       <section class="panel">

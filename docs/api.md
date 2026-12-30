@@ -25,8 +25,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `run` | object \| null | 跑步页状态，还没加载跑步页时为 `null` |
 | `submission` | object | `{ main, detail }`，每项为 `null` 或 `{ http, ok, code, status, msg }` |
 | `storageKeys` | string[] | 模拟存储里的键名 |
-| `autoPush` | object | 自动补推配置 `{ gps, gpsInterval, sensors, sensorInterval, jitter }`，默认全部关闭 |
-| `signals` | object | 信号开关 `{ gps, sensors }`，`false` 时对应信号不再注入小程序 |
+| `sensorPush` | object | 传感器推送配置 `{ enabled, gps, accelerometer, gyroscope }`，默认启用 |
 | `instance` | string | shell 实例标识，重启后变化 |
 | `revision` | number | 状态版本号，单调递增，用于丢弃乱序返回的旧状态 |
 | `autorun` | object | shell 内的自动跑状态，包含配置、运行状态和实际轨迹，见下文 |
@@ -178,7 +177,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/location`
 
-设置 GPS，并触发页面已注册的定位回调。如果开启了 `POST /auto-push` 的 GPS 自动补推，跑步期间 shell 还会按配置的间隔把当前 GPS 状态推给页面，避免页面因长时间没有定位而提示信号丢失。
+设置 shell 的 GPS 基准状态，不会立刻触发页面定位回调。数据是否以及何时推送给小程序由 `POST /sensor-push` 的 GPS 时钟控制。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -305,7 +304,7 @@ token 失效或学校后端不对会在这里报错。
 
 ### POST `/accelerometer` `/gyroscope`
 
-设置传感器数据，并触发对应回调。
+设置加速度计或陀螺仪的基准状态，不会立刻触发对应回调。数据由 `POST /sensor-push` 的独立时钟推送给小程序。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -314,19 +313,23 @@ token 失效或学校后端不对会在这里报错。
 | `z` | number | 是 | |
 | `timestamp` | number | 否 | |
 
-### POST `/auto-push`
+### POST `/sensor-push`
 
-配置跑步期间的自动补推。关闭时 shell 不会自动补发 GPS 或传感器数据，只使用 `/location`、`/accelerometer`、`/gyroscope` 手动注入的数据。每次修改都会重启对应定时器。
+配置传感器推送。`/location`、`/accelerometer`、`/gyroscope` 只更新 shell 的基准状态，小程序收到的数据统一由这里的独立时钟推送；推送时按配置叠加噪声。每次修改都会重启定时器。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `gps` | boolean | 否 | 跑步期间按间隔补推当前 GPS |
-| `gpsInterval` | number | 否 | GPS 补推间隔，毫秒，100-60000，默认 1000 |
-| `sensors` | boolean | 否 | 跑步期间按间隔补推带噪声的加速度和陀螺仪 |
-| `sensorInterval` | number | 否 | 传感器补推间隔，毫秒，100-60000，默认 1000 |
-| `jitter` | number | 否 | 传感器噪声倍数，0-5，默认 1 |
+| `enabled` | boolean | 否 | 传感器推送总开关，默认 `true` |
+| `gps` | object | 否 | GPS 推送配置，见下文 |
+| `gps.enabled` | boolean | 否 | 是否推送 GPS，默认 `true` |
+| `gps.clock.mean` | number | 否 | GPS 时钟均值，毫秒，20-60000，默认 1000 |
+| `gps.clock.noise` | number | 否 | GPS 时钟噪声，毫秒，0-60000，间隔在均值 ± 噪声内均匀随机，默认 0 |
+| `gps.positionNoise` | number | 否 | GPS 位置噪声半径，米，0-1000；大于 0 时推送位置总会偏离基准位置，默认 0 |
+| `gps.accuracyNoise` | number | 否 | GPS 精度噪声幅度，米，0-1000；噪声均匀分布，默认 0 |
+| `accelerometer` | object | 否 | 加速度计配置 `{ enabled, clock, noise }`，字段含义同上，默认启用、均值 1000、噪声 0 |
+| `gyroscope` | object | 否 | 陀螺仪配置 `{ enabled, clock, noise }`，字段含义同上，默认启用、均值 1000、噪声 0 |
 
-至少提供其中一个字段。成功返回最新手机状态（同 `GET /state`）。
+至少提供其中一个字段。`accelerometer.noise` 和 `gyroscope.noise` 分别是三轴叠加的噪声幅度。成功返回最新手机状态（同 `GET /state`）。
 
 ### POST `/autorun`
 
@@ -341,7 +344,7 @@ token 失效或学校后端不对会在这里报错。
 | `stopEvery` | number | 否 | 突发停顿平均间隔，秒，0 表示关闭 |
 | `stopDuration` | number | 否 | 停顿时长基准值，实际在 0.5-1.5 倍之间随机 |
 | `loop` | boolean | 否 | 到终点后循环跟随 |
-| `offsetRange` | number | 否 | 自动跑位置相对路线的随机平滑偏移半径，米，0-500，默认 0 |
+| `offsetRange` | number | 否 | 自动跑位置相对路线的随机平滑偏移半径，米，0-500，默认 3 |
 
 启动需要已经处于跑步状态并携带 `path`。只传配置字段时更新配置，运行中立即生效并保留到下一次启动。成功返回最新手机状态。
 
@@ -358,17 +361,6 @@ token 失效或学校后端不对会在这里报错。
 | `path` | array | 是 | 新的跟随路径 `[[latitude, longitude], ...]` |
 
 成功返回 `{ "ok": true }`。
-
-### POST `/signals`
-
-手动关闭或恢复 GPS、传感器信号，用于模拟手机熄屏。关闭后手动注入、自动补推和自动跑都不会把对应信号送给小程序，自动跑本身继续推进。
-
-| 字段 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `gps` | boolean | 否 | GPS 信号，默认 `true` |
-| `sensors` | boolean | 否 | 加速度和陀螺仪信号，默认 `true` |
-
-至少提供其中一个字段。成功返回最新手机状态。
 
 ### POST `/camera`
 

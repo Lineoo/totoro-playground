@@ -23,6 +23,12 @@ const DEFAULT_DEVICE = {
   language: 'zh_CN',
   netType: '4G',
 };
+const DEFAULT_SENSOR_PUSH = {
+  enabled: true,
+  gps: { enabled: true, clock: { mean: 1000, noise: 0 }, positionNoise: 0, accuracyNoise: 0 },
+  accelerometer: { enabled: true, clock: { mean: 1000, noise: 0 }, noise: 0 },
+  gyroscope: { enabled: true, clock: { mean: 1000, noise: 0 }, noise: 0 },
+};
 
 function error(message, status) {
   return Object.assign(new Error(message), { status: status || 400 });
@@ -140,11 +146,9 @@ class Phone {
     this.device = Object.assign({}, DEFAULT_DEVICE);
     this.page = null;
     this.running = false;
-    this.lastGpsEmitAt = 0;
-    this.lastSensorEmitAt = 0;
-    this.autoPush = { gps: false, gpsInterval: 1000, sensors: false, sensorInterval: 1000, jitter: 1 };
-    this.autoPushTimers = [];
-    this.signals = { gps: true, sensors: true };
+    this.sensorPush = clone(DEFAULT_SENSOR_PUSH);
+    this.sensorPushTimers = [];
+    this.sensorPushGeneration = 0;
     this.notifications = [];
     this.accelerometer = { x: 0.1, y: 0.2, z: 9.8 };
     this.gyroscope = { x: 0, y: 0, z: 0.01 };
@@ -163,7 +167,10 @@ class Phone {
       modalDecider: scenario.modalDecider,
       device: this.device,
       userAgent: () => this.userAgent(),
-      signals: () => this.signals,
+      signals: () => ({
+        gps: this.sensorPush.enabled && this.sensorPush.gps.enabled,
+        sensors: this.sensorPush.enabled && (this.sensorPush.accelerometer.enabled || this.sensorPush.gyroscope.enabled),
+      }),
       platform,
     });
 
@@ -211,7 +218,7 @@ class Phone {
     platform.createMapContext = (id) => this.miniapp.createMapContext(id);
     platform.createSelectorQuery = () => this.miniapp.createSelectorQuery(this.miniapp.current);
 
-    scenario.startAutoPush(this);
+    scenario.startSensorPush(this);
     this.autorun = new AutoRun(this);
   }
 
@@ -299,9 +306,7 @@ class Phone {
       speed: Number.isFinite(Number(o.speed)) ? Number(o.speed) : 0,
       altitude: Number.isFinite(Number(o.altitude)) ? Number(o.altitude) : 0,
     };
-    if (!this.signals.gps) return this.snapshot();
-    scenario.emitLocation(this, location);
-    this.lastGpsEmitAt = Date.now();
+    this.runtime.state.location = location;
     return this.snapshot();
   }
 
@@ -313,54 +318,60 @@ class Phone {
     if (kind === 'accelerometer') {
       this.accelerometer = data;
       this.sensorBase.accelerometer = clone(data);
-      if (!this.signals.sensors) return this.snapshot();
-      this.lastSensorEmitAt = Date.now();
-      this.runtime.emitAccelerometer(clone(data));
     } else {
       this.gyroscope = data;
       this.sensorBase.gyroscope = clone(data);
-      if (!this.signals.sensors) return this.snapshot();
-      this.lastSensorEmitAt = Date.now();
-      this.runtime.emitGyroscope(clone(data));
     }
     return this.snapshot();
   }
 
-  setAutoPush(input) {
+  setSensorPush(input) {
     const o = input || {};
+    const readBool = (value, name) => {
+      if (typeof value !== 'boolean') throw error(name + ' 必须是布尔值');
+      return value;
+    };
+    const readNumber = (value, name, min, max) => {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number < min || number > max) throw error(name + ' 必须是 ' + min + '-' + max + ' 的数字');
+      return number;
+    };
     const updates = {};
-    for (const key of ['gps', 'sensors']) {
+    if (o.enabled !== undefined) updates.enabled = readBool(o.enabled, 'enabled');
+    for (const key of ['gps', 'accelerometer', 'gyroscope']) {
       if (o[key] === undefined) continue;
-      if (typeof o[key] !== 'boolean') throw error(key + ' 必须是布尔值');
-      updates[key] = o[key];
+      const source = o[key];
+      if (!source || typeof source !== 'object' || Array.isArray(source)) throw error(key + ' 必须是对象');
+      const channel = {};
+      if (source.enabled !== undefined) channel.enabled = readBool(source.enabled, key + '.enabled');
+      if (source.clock !== undefined) {
+        const clock = source.clock;
+        if (!clock || typeof clock !== 'object' || Array.isArray(clock)) throw error(key + '.clock 必须是对象');
+        const update = {};
+        if (clock.mean !== undefined) update.mean = readNumber(clock.mean, key + '.clock.mean', 20, 60000);
+        if (clock.noise !== undefined) update.noise = readNumber(clock.noise, key + '.clock.noise', 0, 60000);
+        if (Object.keys(update).length) channel.clock = update;
+      }
+      if (key === 'gps') {
+        if (source.positionNoise !== undefined) channel.positionNoise = readNumber(source.positionNoise, 'gps.positionNoise', 0, 1000);
+        if (source.accuracyNoise !== undefined) channel.accuracyNoise = readNumber(source.accuracyNoise, 'gps.accuracyNoise', 0, 1000);
+      } else if (source.noise !== undefined) {
+        channel.noise = readNumber(source.noise, key + '.noise', 0, 1000);
+      }
+      if (Object.keys(channel).length) updates[key] = channel;
     }
-    for (const key of ['gpsInterval', 'sensorInterval']) {
-      if (o[key] === undefined) continue;
-      const value = Number(o[key]);
-      if (!Number.isInteger(value) || value < 100 || value > 60000) throw error(key + ' 必须是 100-60000 的整数');
-      updates[key] = value;
+    if (Object.keys(updates).length === 0) throw error('没有可更新的参数');
+    if (updates.enabled !== undefined) this.sensorPush.enabled = updates.enabled;
+    for (const key of ['gps', 'accelerometer', 'gyroscope']) {
+      const update = updates[key];
+      if (!update) continue;
+      const target = this.sensorPush[key];
+      if (update.clock) Object.assign(target.clock, update.clock);
+      for (const field of ['enabled', 'positionNoise', 'accuracyNoise', 'noise']) {
+        if (update[field] !== undefined) target[field] = update[field];
+      }
     }
-    if (o.jitter !== undefined) {
-      const value = Number(o.jitter);
-      if (!Number.isFinite(value) || value < 0 || value > 5) throw error('jitter 必须是 0-5 的数字');
-      updates.jitter = value;
-    }
-    if (Object.keys(updates).length === 0) throw error('至少提供 gps、sensors、gpsInterval、sensorInterval、jitter 之一');
-    Object.assign(this.autoPush, updates);
-    scenario.startAutoPush(this);
-    return this.snapshot();
-  }
-
-  setSignals(input) {
-    const o = input || {};
-    const updates = {};
-    for (const key of ['gps', 'sensors']) {
-      if (o[key] === undefined) continue;
-      if (typeof o[key] !== 'boolean') throw error(key + ' 必须是布尔值');
-      updates[key] = o[key];
-    }
-    if (Object.keys(updates).length === 0) throw error('至少提供 gps、sensors 之一');
-    Object.assign(this.signals, updates);
+    scenario.startSensorPush(this);
     return this.snapshot();
   }
 
@@ -616,9 +627,8 @@ class Phone {
       gyroscope: clone(this.gyroscope),
       camera: { ready: !!(camera && camera.base64), bytes: camera && camera.base64 ? camera.base64.length : 0 },
       run,
-      signals: clone(this.signals),
       autorun: this.autorun.snapshot(),
-      autoPush: clone(this.autoPush),
+      sensorPush: clone(this.sensorPush),
       submission: this.submission(),
       storageKeys: Array.from(this.runtime.storage.keys()).sort(),
     };

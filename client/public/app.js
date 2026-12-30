@@ -176,9 +176,12 @@ function renderStatus() {
     if (runActive) items.push(['warn', '跑步中']);
     else if (runPaused) items.push(['warn', '跑步暂停']);
     if (autorunRunning()) items.push(['ok', '自动跑']);
-    const signals = shellState && shellState.signals;
-    if (signals && !signals.gps) items.push(['warn', 'GPS 关闭']);
-    if (signals && !signals.sensors) items.push(['warn', '传感器关闭']);
+    const push = shellState && shellState.sensorPush;
+    if (push && !push.enabled) items.push(['warn', '传感器推送关闭']);
+    else if (push) {
+      if (!push.gps.enabled) items.push(['warn', 'GPS 推送关闭']);
+      if (!push.accelerometer.enabled && !push.gyroscope.enabled) items.push(['warn', '运动传感器推送关闭']);
+    }
   }
   $('statuses').innerHTML = items.map(([kind, text]) => `<span class="status-pill ${kind}">${esc(text)}</span>`).join('');
 }
@@ -619,29 +622,40 @@ function renderState(state) {
       }
       updateDeviceUaPreview();
     }
-    const autoPush = state.autoPush || {};
-    for (const [key, id] of [
-      ['gps', 'autoPushGps'],
-      ['sensors', 'autoPushSensors'],
+    const push = state.sensorPush || {};
+    const gps = push.gps || {};
+    const acc = push.accelerometer || {};
+    const gyro = push.gyroscope || {};
+    const gpsClock = gps.clock || {};
+    const accClock = acc.clock || {};
+    const gyroClock = gyro.clock || {};
+    for (const [value, id, prop] of [
+      [push.enabled, 'sensorPushEnabled', 'checked'],
+      [gps.enabled, 'sensorPushGpsEnabled', 'checked'],
+      [gpsClock.mean, 'sensorPushGpsClockMean', 'value'],
+      [gpsClock.noise, 'sensorPushGpsClockNoise', 'value'],
+      [gps.positionNoise, 'sensorPushGpsPositionNoise', 'value'],
+      [gps.accuracyNoise, 'sensorPushGpsAccuracyNoise', 'value'],
+      [acc.enabled, 'sensorPushAccEnabled', 'checked'],
+      [accClock.mean, 'sensorPushAccClockMean', 'value'],
+      [accClock.noise, 'sensorPushAccClockNoise', 'value'],
+      [acc.noise, 'sensorPushAccNoise', 'value'],
+      [gyro.enabled, 'sensorPushGyroEnabled', 'checked'],
+      [gyroClock.mean, 'sensorPushGyroClockMean', 'value'],
+      [gyroClock.noise, 'sensorPushGyroClockNoise', 'value'],
+      [gyro.noise, 'sensorPushGyroNoise', 'value'],
     ]) {
+      if (value === undefined) continue;
       const el = $(id);
-      if (el && document.activeElement !== el && autoPush[key] !== undefined) el.checked = !!autoPush[key];
+      if (!el || document.activeElement === el) continue;
+      if (prop === 'checked') el.checked = !!value;
+      else el.value = value;
     }
-    for (const [key, id] of [
-      ['gpsInterval', 'autoPushGpsInterval'],
-      ['sensorInterval', 'autoPushSensorInterval'],
-      ['jitter', 'autoPushJitter'],
-    ]) {
-      const el = $(id);
-      if (el && document.activeElement !== el && autoPush[key] !== undefined) el.value = autoPush[key];
-    }
-    const signals = state.signals || {};
-    for (const [key, id] of [
-      ['gps', 'muteGps'],
-      ['sensors', 'muteSensors'],
-    ]) {
-      const el = $(id);
-      if (el && document.activeElement !== el && signals[key] !== undefined) el.checked = !signals[key];
+    const muteGps = $('muteGps');
+    if (muteGps && document.activeElement !== muteGps && gps.enabled !== undefined) muteGps.checked = !gps.enabled;
+    const muteSensors = $('muteSensors');
+    if (muteSensors && document.activeElement !== muteSensors && (acc.enabled !== undefined || gyro.enabled !== undefined)) {
+      muteSensors.checked = !(acc.enabled || gyro.enabled);
     }
     setMapLocation(state.location || {});
     renderAutoTrail(state.autorun);
@@ -1056,17 +1070,45 @@ async function runAction(action) {
     return { path: '/camera', body: { base64: await readBase64(file) }, done: '照片已设置' };
   }
   if (action === 'clearCamera') return { path: '/camera', method: 'DELETE', done: '照片已清空' };
-  if (action === 'autoPush') {
-    const body = { gps: $('autoPushGps').checked, sensors: $('autoPushSensors').checked };
+  if (action === 'sensorPush') {
+    const clock = (prefix) => {
+      const result = {};
+      const mean = num('sensorPush' + prefix + 'ClockMean');
+      const noise = num('sensorPush' + prefix + 'ClockNoise');
+      if (mean !== undefined) result.mean = mean;
+      if (noise !== undefined) result.noise = noise;
+      return result;
+    };
+    const body = {
+      enabled: $('sensorPushEnabled').checked,
+      gps: {
+        enabled: $('sensorPushGpsEnabled').checked,
+        clock: clock('Gps'),
+      },
+      accelerometer: {
+        enabled: $('sensorPushAccEnabled').checked,
+        clock: clock('Acc'),
+      },
+      gyroscope: {
+        enabled: $('sensorPushGyroEnabled').checked,
+        clock: clock('Gyro'),
+      },
+    };
     for (const [key, id] of [
-      ['gpsInterval', 'autoPushGpsInterval'],
-      ['sensorInterval', 'autoPushSensorInterval'],
-      ['jitter', 'autoPushJitter'],
+      ['positionNoise', 'sensorPushGpsPositionNoise'],
+      ['accuracyNoise', 'sensorPushGpsAccuracyNoise'],
     ]) {
       const value = num(id);
-      if (value !== undefined) body[key] = value;
+      if (value !== undefined) body.gps[key] = value;
     }
-    return { path: '/auto-push', body, done: '自动补推配置已更新' };
+    for (const [key, id, target] of [
+      ['noise', 'sensorPushAccNoise', 'accelerometer'],
+      ['noise', 'sensorPushGyroNoise', 'gyroscope'],
+    ]) {
+      const value = num(id);
+      if (value !== undefined) body[target][key] = value;
+    }
+    return { path: '/sensor-push', body, done: '传感器推送配置已更新' };
   }
   if (action === 'run' || action === 'startRun') {
     if (action === 'startRun' && (runActive || runPaused || runStopping)) return { step: 3 };
@@ -2061,7 +2103,7 @@ function syncAutoConfig() {
   $('autoStopEvery').value = c.stopEvery ?? 0;
   $('autoStopDuration').value = c.stopDuration ?? 15;
   $('autoLoop').checked = c.loop !== false;
-  $('autoOffsetRange').value = c.offsetRange ?? 0;
+  $('autoOffsetRange').value = c.offsetRange ?? 3;
 }
 
 async function postAuto(body) {
@@ -2433,14 +2475,18 @@ document.addEventListener('change', async (event) => {
     return;
   }
   if (target.id === 'muteGps' || target.id === 'muteSensors') {
+    const enabled = !target.checked;
+    const body = target.id === 'muteGps'
+      ? { gps: { enabled } }
+      : { accelerometer: { enabled }, gyroscope: { enabled } };
     try {
-      const result = await api('/api/shell/signals', {
+      const result = await api('/api/shell/sensor-push', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ gps: !$('muteGps').checked, sensors: !$('muteSensors').checked }),
+        body: JSON.stringify(body),
       });
       renderState(result);
-      notice('信号开关已更新', 'ok');
+      notice('传感器推送开关已更新', 'ok');
     } catch (e) {
       notice(e.message, 'err');
     }

@@ -25,10 +25,9 @@ API（JSON）:
   POST   /location                 { latitude, longitude, accuracy?, speed?, altitude? }
   POST   /accelerometer            { x, y, z, timestamp? }
   POST   /gyroscope                { x, y, z, timestamp? }
-  POST   /auto-push                { gps?, gpsInterval?, sensors?, sensorInterval?, jitter? }
+  POST   /sensor-push              { enabled?, gps?, accelerometer?, gyroscope? }
   POST   /autorun                  { action?: start|stop, path?, paceSec?, jitter?, stopEvery?, stopDuration?, loop?, offsetRange? }
   PUT    /autorun/path             { path: [[latitude, longitude], ...] } 替换跟随路径
-  POST   /signals                  { gps?, sensors? }
   POST   /camera                   { base64 } 或 { path }
   DELETE /camera                   清空照片
   POST   /scan                     { result } 下一次扫码返回值
@@ -180,10 +179,9 @@ function createServer(phone) {
       else if (method === 'POST' && pathname === '/location') result = phone.setLocation(body);
       else if (method === 'POST' && pathname === '/accelerometer') result = phone.setSensor('accelerometer', body);
       else if (method === 'POST' && pathname === '/gyroscope') result = phone.setSensor('gyroscope', body);
-      else if (method === 'POST' && pathname === '/auto-push') result = phone.setAutoPush(body);
+      else if (method === 'POST' && pathname === '/sensor-push') result = phone.setSensorPush(body);
       else if (method === 'POST' && pathname === '/autorun') result = phone.setAutoRun(body);
       else if (method === 'PUT' && pathname === '/autorun/path') result = phone.setAutoRunPath(body);
-      else if (method === 'POST' && pathname === '/signals') result = phone.setSignals(body);
       else if (method === 'POST' && pathname === '/camera') result = phone.setCamera(body);
       else if (method === 'DELETE' && pathname === '/camera') result = phone.clearCamera();
       else if (method === 'POST' && pathname === '/scan') result = phone.setScan(body);

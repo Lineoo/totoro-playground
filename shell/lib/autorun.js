@@ -1,9 +1,8 @@
-const scenario = require('./scenario');
 const { clone } = require('./wx');
 
 const EARTH_RADIUS = 6378137;
 const STOP_TICK = 50;
-const DEFAULTS = { paceSec: 330, jitter: 0.06, stopEvery: 180, stopDuration: 15, loop: true, offsetRange: 0 };
+const DEFAULTS = { paceSec: 330, jitter: 0.06, stopEvery: 180, stopDuration: 15, loop: true, offsetRange: 3 };
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -574,27 +573,21 @@ class AutoRun {
 
     if (now - this.gpsAt >= 1000) {
       this.gpsAt = now;
-      if (phone.signals.gps) {
-        scenario.emitLocation(phone, {
-          latitude: sample.latitude,
-          longitude: sample.longitude,
-          accuracy: 5 + Math.random() * 5,
-          speed: clamp(sample.speed, 0, 11),
-        });
-        phone.lastGpsEmitAt = now;
-      }
+      const location = phone.runtime.state.location || {};
+      phone.runtime.state.location = {
+        latitude: sample.latitude,
+        longitude: sample.longitude,
+        accuracy: 5 + Math.random() * 5,
+        speed: clamp(sample.speed, 0, 11),
+        altitude: Number.isFinite(Number(location.altitude)) ? Number(location.altitude) : 0,
+      };
     }
     if (now - this.sensorAt >= 100) {
       this.sensorAt = now;
-      if (phone.signals.sensors) {
-        phone.accelerometer = clone(sample.accelerometer);
-        phone.gyroscope = clone(sample.gyroscope);
-        phone.sensorBase.accelerometer = clone(sample.accelerometer);
-        phone.sensorBase.gyroscope = clone(sample.gyroscope);
-        phone.runtime.emitAccelerometer(clone(sample.accelerometer));
-        phone.runtime.emitGyroscope(clone(sample.gyroscope));
-        phone.lastSensorEmitAt = now;
-      }
+      phone.accelerometer = clone(sample.accelerometer);
+      phone.gyroscope = clone(sample.gyroscope);
+      phone.sensorBase.accelerometer = clone(sample.accelerometer);
+      phone.sensorBase.gyroscope = clone(sample.gyroscope);
     }
     if (now - this.pathAt >= 1000) {
       this.pathAt = now;

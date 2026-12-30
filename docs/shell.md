@@ -35,7 +35,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 | tabbar / 导航栏 | 已实现 | 按 `app-config.json` 的 `tabBar` 绘制原生 tabbar（含 base64 图标），页面 `window` 配置控制导航栏；应用没有使用自定义 tabbar |
 | 登录态 | 已实现 | 通过 `POST /token` 注入 token 和 userInfo，页面正常读写 storage；登录页不在主流程内 |
 
-`app.globalData.host` 和 `userInfo` 同步自 `/state` 的 `baseUrl`、`userInfo`，都由 `/token` 显式设置。定位没有监听器时会直接交给页面 `handleLocationChange`，由 `/location` 请求显式触发。
+`app.globalData.host` 和 `userInfo` 同步自 `/state` 的 `baseUrl`、`userInfo`，都由 `/token` 显式设置。定位和传感器数据写入 shell 基准状态后，统一由传感器推送的独立时钟触发页面回调。
 
 主流程实际用到的组件已经能展开运行：
 
@@ -74,11 +74,11 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 
 - **已实现**：`getLocation`、`onLocationChange`、`offLocationChange`、`onLocationChangeError`、`offLocationChangeError`、`startLocationUpdate`、`startLocationUpdateBackground`、`stopLocationUpdate`
 - **已实现**：加速度计和陀螺仪的 `start*`、`stop*`、`on*Change`、`off*Change`
-- 位置来自 shell 状态接口注入，新 shell 默认位于 32, 118（精度 10，速度 0，海拔 0）。跑步期间的 GPS 和带噪声传感器自动补推默认关闭，需要 client 或 `POST /auto-push` 显式开启并配置间隔和噪声倍数。
-- 自动跑由 shell 内的状态注入维护，可通过 `POST /autorun` 启动、配置或停止；它直接推进位置和传感器，不依赖浏览器存活。跟随路径完全由 client 提供或通过 `PUT /autorun/path` 更新，shell 不读取小程序路线，也不负责引导点和 Snake 变形。
-- 自动跑可通过 `POST /autorun` 的 `offsetRange` 配置相对路线的随机平滑偏移，偏移半径单位为米，默认关闭。
-- `POST /signals` 可手动关闭 GPS 或传感器信号，模拟手机熄屏；关闭期间自动跑仍会推进内部状态，但不向小程序发送对应信号。
-- **部分**：`getSystemSetting` 返回模拟系统开关，`locationEnabled` 跟随 `POST /signals`
+- 位置来自 shell 状态接口注入，新 shell 默认位于 32, 118（精度 10，速度 0，海拔 0）。`POST /location`、`/accelerometer`、`/gyroscope` 只更新基准状态，不直接发给小程序；小程序收到的数据统一由 `POST /sensor-push` 控制，GPS、加速度计和陀螺仪各自有独立时钟，时钟的均值和噪声、GPS 位置、GPS 精度、加速度和陀螺仪的噪声均可独立配置。
+- 自动跑由 shell 内的状态注入维护，可通过 `POST /autorun` 启动、配置或停止；它直接推进位置和传感器基准状态，不依赖浏览器存活。跟随路径完全由 client 提供或通过 `PUT /autorun/path` 更新，shell 不读取小程序路线，也不负责引导点和 Snake 变形。
+- 自动跑可通过 `POST /autorun` 的 `offsetRange` 配置相对路线的随机平滑偏移，偏移半径单位为米，默认 3 米。
+- 传感器推送总开关和各个传感器的启用开关统一替代原来的信号开关；关闭期间自动跑仍会推进内部基准状态，但不向小程序推送对应数据。
+- **部分**：`getSystemSetting` 返回模拟系统开关，`locationEnabled` 跟随传感器推送的 GPS 启用状态
 - **未实现**：真实 GPS、`chooseLocation`、模糊定位
 
 ### 摄像头、文件与音频

@@ -750,12 +750,11 @@ function createWx(options) {
   }
 
   function emitLocation(loc) {
-    state.location = Object.assign({ accuracy: 10 }, loc);
     const handlers = locationHandlers.slice();
     if (handlers.length === 0) return false;
-    record('gps', '收到 GPS 位置', `${state.location.latitude.toFixed(6)}, ${state.location.longitude.toFixed(6)}`);
+    record('gps', '收到 GPS 位置', `${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}`);
     for (const cb of handlers) {
-      try { cb(state.location); } catch (e) { logger.error && logger.error('[location handler]', e); }
+      try { cb(loc); } catch (e) { logger.error && logger.error('[location handler]', e); }
     }
     return true;
   }

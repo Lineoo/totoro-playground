@@ -2,7 +2,25 @@ const { clone } = require('./wx');
 
 const ROUTES = { home: 'pages/index/index', run: 'pages/run/index' };
 
-const jitter = (scale) => (Math.random() * 2 - 1) * scale;
+const clockDelay = (clock) => {
+  const mean = Math.max(20, Number(clock && clock.mean) || 1000);
+  const noise = Math.max(0, Number(clock && clock.noise) || 0);
+  return Math.max(20, mean + (Math.random() * 2 - 1) * noise);
+};
+
+const noiseValue = (scale) => {
+  const value = (Math.random() * 2 - 1) * scale;
+  return value === 0 ? scale : value;
+};
+
+const noisyVector = (base, scale) => {
+  const point = Object.assign({}, base);
+  if (!(scale > 0)) return point;
+  point.x = base.x + noiseValue(scale);
+  point.y = base.y + noiseValue(scale);
+  point.z = base.z + noiseValue(scale);
+  return point;
+};
 
 // TODO: 隐式注入，尚未反馈给 client：预置本地存储跳过定位引导等。
 function initialStorage() {
@@ -61,13 +79,6 @@ function syncApp(app, phone) {
   gd.userInfo = phone.runtime.storage.get('userInfo') || null;
 }
 
-function emitLocation(phone, location) {
-  const handled = phone.runtime.emitLocation(location);
-  if (!handled && phone.page && typeof phone.page.handleLocationChange === 'function') {
-    phone.page.handleLocationChange(location);
-  }
-}
-
 function openRunPage(miniapp, runType) {
   const existing = miniapp.tabPages.get(ROUTES.run);
   if (existing) {
@@ -102,50 +113,57 @@ function launchHome(miniapp) {
   }
 }
 
-function startAutoPush(phone) {
-  for (const timer of phone.autoPushTimers || []) clearInterval(timer);
-  const cfg = phone.autoPush || {};
-  const timers = [];
-  if (cfg.gps) {
-    timers.push(setInterval(() => {
-      phone.syncRunning();
-      if (!phone.signals.gps) return;
-      if (!phone.running || phone.runtime.locationHandlers.length === 0) return;
-      const now = Date.now();
-      if (now - phone.lastGpsEmitAt < cfg.gpsInterval) return;
-      phone.lastGpsEmitAt = now;
-      phone.runtime.emitLocation(phone.runtime.state.location);
-    }, cfg.gpsInterval));
-  }
-  if (cfg.sensors) {
-    const scale = Number.isFinite(cfg.jitter) ? cfg.jitter : 1;
-    timers.push(setInterval(() => {
-      phone.syncRunning();
-      if (!phone.signals.sensors) return;
-      if (!phone.running) return;
-      const now = Date.now();
-      if (now - phone.lastSensorEmitAt < cfg.sensorInterval) return;
-      phone.lastSensorEmitAt = now;
-      const accBase = phone.sensorBase.accelerometer;
-      const gyroBase = phone.sensorBase.gyroscope;
-      const acc = {
-        x: accBase.x + jitter(0.08 * scale),
-        y: accBase.y + jitter(0.08 * scale),
-        z: accBase.z + jitter(0.12 * scale),
-      };
-      const gyro = {
-        x: gyroBase.x + jitter(0.02 * scale),
-        y: gyroBase.y + jitter(0.02 * scale),
-        z: gyroBase.z + jitter(0.02 * scale),
-      };
-      phone.accelerometer = acc;
-      phone.gyroscope = gyro;
-      phone.runtime.emitAccelerometer(clone(acc));
-      phone.runtime.emitGyroscope(clone(gyro));
-    }, cfg.sensorInterval));
-  }
-  for (const timer of timers) if (timer.unref) timer.unref();
-  phone.autoPushTimers = timers;
+function startSensorPush(phone) {
+  for (const entry of phone.sensorPushTimers || []) clearTimeout(entry.timer);
+  phone.sensorPushTimers = [];
+  const generation = (phone.sensorPushGeneration || 0) + 1;
+  phone.sensorPushGeneration = generation;
+  const cfg = phone.sensorPush || {};
+  if (!cfg.enabled) return;
+
+  const arm = (key, run) => {
+    const channel = cfg[key];
+    if (!channel || !channel.enabled) return;
+    const entry = { timer: null };
+    const tick = () => {
+      if (phone.sensorPushGeneration !== generation) return;
+      run();
+      entry.timer = setTimeout(tick, clockDelay(phone.sensorPush[key].clock));
+      if (entry.timer.unref) entry.timer.unref();
+    };
+    entry.timer = setTimeout(tick, clockDelay(channel.clock));
+    if (entry.timer.unref) entry.timer.unref();
+    phone.sensorPushTimers.push(entry);
+  };
+
+  arm('gps', () => {
+    const base = Object.assign({ accuracy: 10, speed: 0, altitude: 0 }, phone.runtime.state.location);
+    const loc = Object.assign({}, base);
+    const positionNoise = Number(cfg.gps.positionNoise) || 0;
+    if (positionNoise > 0) {
+      const angle = Math.random() * Math.PI * 2;
+      const magnitude = positionNoise * (0.1 + 0.9 * Math.random());
+      const cosLat = Math.max(0.01, Math.cos(base.latitude * Math.PI / 180));
+      loc.latitude = base.latitude + (Math.cos(angle) * magnitude) / 111320;
+      loc.longitude = base.longitude + (Math.sin(angle) * magnitude) / (111320 * cosLat);
+    }
+    const accuracyNoise = Number(cfg.gps.accuracyNoise) || 0;
+    const accuracy = Number.isFinite(Number(base.accuracy)) && Number(base.accuracy) > 0 ? Number(base.accuracy) : 10;
+    loc.accuracy = accuracyNoise > 0 ? Math.max(0.1, accuracy + noiseValue(accuracyNoise)) : accuracy;
+    phone.runtime.emitLocation(loc);
+  });
+
+  arm('accelerometer', () => {
+    const acc = noisyVector(phone.sensorBase.accelerometer, Number(cfg.accelerometer.noise) || 0);
+    phone.accelerometer = acc;
+    phone.runtime.emitAccelerometer(clone(acc));
+  });
+
+  arm('gyroscope', () => {
+    const gyro = noisyVector(phone.sensorBase.gyroscope, Number(cfg.gyroscope.noise) || 0);
+    phone.gyroscope = gyro;
+    phone.runtime.emitGyroscope(clone(gyro));
+  });
 }
 
 module.exports = {
@@ -156,8 +174,7 @@ module.exports = {
   applyOffsiteBypass,
   applyAppDefaults,
   syncApp,
-  emitLocation,
   openRunPage,
   launchHome,
-  startAutoPush,
+  startSensorPush,
 };
