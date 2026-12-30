@@ -12,7 +12,6 @@ totoro-playground/
   - README.md
 - docs/
   - api.md          # HTTP APIs of the three services
-  - raw.md          # Pages, interfaces, and risk control logic description
   - shell.md        # Simulation environment coverage
 - scripts/
   - extract.py      # Unpacking script
@@ -28,8 +27,6 @@ Unpacked:
 - app/          # Decrypted and unpacked original mini-program source code
 - packages/     # Original encrypted .wxapkg files
 ```
-
-This projects contains more things other than a simple mini-game.
 
 ## Original code
 
