@@ -3,7 +3,12 @@ const { clone } = require('./wx');
 
 const EARTH_RADIUS = 6378137;
 const STOP_TICK = 50;
-const DEFAULTS = { paceSec: 330, jitter: 0.06, stopEvery: 180, stopDuration: 15, loop: true };
+const SNAKE_SPACING = 10;
+const SNAKE_LIMIT = 2000;
+const SNAKE_WINDOW = 8;
+const SNAKE_ITERATIONS = 300;
+const SNAKE_TOLERANCE = 0.01;
+const DEFAULTS = { paceSec: 330, jitter: 0.06, stopEvery: 180, stopDuration: 15, loop: true, externalForce: 0.5, internalForce: 0.35 };
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -104,10 +109,143 @@ class Route {
   }
 }
 
+class Snake {
+  constructor(route) {
+    this.baseRoute = route instanceof Route ? route : new Route(route);
+    this.closed = this.baseRoute.closed;
+    this.refLat = this.baseRoute.points[0][0];
+    this.refLng = this.baseRoute.points[0][1];
+    this.kx = Math.cos(rad(this.refLat)) * 111320;
+    this.ky = 111320;
+    const count = Math.max(2, Math.ceil(this.baseRoute.length / Math.max(SNAKE_SPACING, this.baseRoute.length / SNAKE_LIMIT)));
+    const total = this.closed ? count : count + 1;
+    this.base = [];
+    for (let i = 0; i < total; i++) {
+      const point = this.baseRoute.pointAt((this.baseRoute.length * i) / count);
+      this.base.push(this.toXY(point[0], point[1]));
+    }
+    this.points = this.base.map((p) => [p[0], p[1]]);
+    this.guides = [];
+    this.externalForce = DEFAULTS.externalForce;
+    this.internalForce = DEFAULTS.internalForce;
+    this.route = this.buildRoute();
+  }
+
+  toXY(lat, lng) {
+    return [(lng - this.refLng) * this.kx, (lat - this.refLat) * this.ky];
+  }
+
+  toLatLng(x, y) {
+    return [this.refLat + y / this.ky, this.refLng + x / this.kx];
+  }
+
+  buildRoute() {
+    const points = this.points.map((p) => this.toLatLng(p[0], p[1]));
+    if (this.closed) points.push(points[0].slice());
+    try {
+      return new Route(points);
+    } catch (e) {
+      return this.route || this.baseRoute;
+    }
+  }
+
+  guidePoints() {
+    return this.guides.map((g) => this.toLatLng(g[0], g[1]));
+  }
+
+  setForces(external, internal) {
+    const e = Number.isFinite(Number(external)) ? clamp(Number(external), 0, 1) : this.externalForce;
+    const i = Number.isFinite(Number(internal)) ? clamp(Number(internal), 0, 1) : this.internalForce;
+    if (e === this.externalForce && i === this.internalForce) return false;
+    this.externalForce = e;
+    this.internalForce = i;
+    this.relax();
+    return true;
+  }
+
+  addGuide(lat, lng) {
+    this.guides.push(this.toXY(lat, lng));
+    this.relax();
+  }
+
+  clearGuides() {
+    if (!this.guides.length) return;
+    this.guides = [];
+    this.relax();
+  }
+
+  relax() {
+    const n = this.base.length;
+    let points = this.base.map((p) => [p[0], p[1]]);
+    if (this.guides.length && this.externalForce > 0) {
+      for (let iter = 0; iter < SNAKE_ITERATIONS; iter++) {
+        const tx = new Float64Array(n);
+        const ty = new Float64Array(n);
+        const wt = new Float64Array(n);
+        for (const guide of this.guides) {
+          let nearest = 0;
+          let best = Infinity;
+          for (let i = 0; i < n; i++) {
+            const dx = points[i][0] - guide[0];
+            const dy = points[i][1] - guide[1];
+            const d = dx * dx + dy * dy;
+            if (d < best) {
+              best = d;
+              nearest = i;
+            }
+          }
+          for (let k = -SNAKE_WINDOW; k <= SNAKE_WINDOW; k++) {
+            let i;
+            if (this.closed) i = (((nearest + k) % n) + n) % n;
+            else {
+              i = nearest + k;
+              if (i < 0 || i >= n) continue;
+            }
+            const w = Math.exp(-0.5 * (k / (SNAKE_WINDOW / 2)) ** 2);
+            tx[i] += guide[0] * w;
+            ty[i] += guide[1] * w;
+            wt[i] += w;
+          }
+        }
+        const next = points.map((p) => [p[0], p[1]]);
+        let moved = 0;
+        for (let i = 0; i < n; i++) {
+          if (!this.closed && (i === 0 || i === n - 1)) continue;
+          const p = points[i];
+          const prev = points[this.closed ? (i - 1 + n) % n : i - 1];
+          const follow = points[this.closed ? (i + 1) % n : i + 1];
+          let x = p[0];
+          let y = p[1];
+          if (this.internalForce > 0) {
+            x += this.internalForce * ((prev[0] + follow[0]) / 2 - x) + this.internalForce * 0.25 * (this.base[i][0] - x);
+            y += this.internalForce * ((prev[1] + follow[1]) / 2 - y) + this.internalForce * 0.25 * (this.base[i][1] - y);
+          }
+          if (wt[i] > 0) {
+            const force = this.externalForce * Math.min(1, wt[i]);
+            x += (tx[i] / wt[i] - x) * force;
+            y += (ty[i] / wt[i] - y) * force;
+          }
+          next[i][0] = x;
+          next[i][1] = y;
+          moved = Math.max(moved, Math.hypot(x - p[0], y - p[1]));
+        }
+        points = next;
+        if (moved < SNAKE_TOLERANCE) break;
+      }
+    }
+    this.points = points;
+    this.route = this.buildRoute();
+  }
+}
+
 class Session {
   constructor(options) {
     const o = options || {};
-    this.route = o.route instanceof Route ? o.route : new Route(o.points || o.route);
+    const source = o.route instanceof Route ? o.route : new Route(o.points || o.route);
+    this.snake = new Snake(source);
+    this.snake.externalForce = Number.isFinite(Number(o.externalForce)) ? clamp(Number(o.externalForce), 0, 1) : DEFAULTS.externalForce;
+    this.snake.internalForce = Number.isFinite(Number(o.internalForce)) ? clamp(Number(o.internalForce), 0, 1) : DEFAULTS.internalForce;
+    this.route = this.snake.route;
     this.paceSec = clamp(Number(o.paceSec) || 330, 120, 1200);
     this.jitter = clamp(Number(o.jitter) || 0, 0, 0.25);
     this.stopEvery = clamp(Number(o.stopEvery) || 0, 0, 3600);
@@ -183,6 +321,47 @@ class Session {
 
   setLoop(loop) {
     this.loop = !!loop;
+  }
+
+  setForces(external, internal) {
+    if (!this.snake.setForces(external, internal)) return;
+    this.syncRoute();
+  }
+
+  addGuide(latitude, longitude) {
+    this.snake.addGuide(latitude, longitude);
+    this.syncRoute();
+  }
+
+  clearGuides() {
+    if (!this.snake.guides.length) return;
+    this.snake.clearGuides();
+    this.syncRoute();
+  }
+
+  syncRoute() {
+    this.route = this.snake.route;
+    const nearest = this.route.nearest(this.latitude, this.longitude);
+    this.routeS = nearest.s;
+    if (nearest.distance > 2) {
+      this.mode = 'join';
+      this.join = { latitude: nearest.latitude, longitude: nearest.longitude, s: nearest.s, distance: nearest.distance };
+      this.heading = bearing(this.latitude, this.longitude, nearest.latitude, nearest.longitude);
+    } else {
+      this.mode = 'follow';
+      this.join = null;
+      this.latitude = nearest.latitude;
+      this.longitude = nearest.longitude;
+      this.heading = this.routeHeading();
+    }
+  }
+
+  guides() {
+    return this.snake.guidePoints();
+  }
+
+  followRoute() {
+    return clone(this.route.points);
   }
 
   routeHeading() {
@@ -447,6 +626,16 @@ class AutoRun {
       if (typeof o.loop !== 'boolean') throw error('loop 必须是布尔值');
       next.loop = o.loop;
     }
+    if (o.externalForce !== undefined) {
+      const value = Number(o.externalForce);
+      if (!Number.isFinite(value) || value < 0 || value > 1) throw error('externalForce 必须在 0-1 之间');
+      next.externalForce = value;
+    }
+    if (o.internalForce !== undefined) {
+      const value = Number(o.internalForce);
+      if (!Number.isFinite(value) || value < 0 || value > 1) throw error('internalForce 必须在 0-1 之间');
+      next.internalForce = value;
+    }
     if (Object.keys(next).length === 0) throw error('没有可更新的参数');
     Object.assign(this.config, next);
     const s = this.session;
@@ -455,6 +644,7 @@ class AutoRun {
     if (next.jitter !== undefined) s.setJitter(next.jitter);
     if (next.stopEvery !== undefined || next.stopDuration !== undefined) s.setStops(this.config.stopEvery, this.config.stopDuration);
     if (next.loop !== undefined) s.setLoop(next.loop);
+    if (next.externalForce !== undefined || next.internalForce !== undefined) s.setForces(this.config.externalForce, this.config.internalForce);
   }
 
   start() {
@@ -484,6 +674,8 @@ class AutoRun {
         stopEvery: this.config.stopEvery,
         stopDuration: this.config.stopDuration,
         loop: this.config.loop,
+        externalForce: this.config.externalForce,
+        internalForce: this.config.internalForce,
       });
     } catch (e) {
       throw error('路线无效: ' + e.message, 409);
@@ -506,6 +698,23 @@ class AutoRun {
     this.timer = null;
     this.session = null;
     if (message !== undefined) this.message = message;
+  }
+
+  addGuide(input) {
+    const o = input || {};
+    const latitude = Number(o.latitude);
+    const longitude = Number(o.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw error('latitude、longitude 必须是数字');
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) throw error('坐标超出范围');
+    if (!this.session) throw error('自动跟随未运行', 409);
+    this.session.addGuide(latitude, longitude);
+    return this.snapshot();
+  }
+
+  clearGuides() {
+    if (!this.session) throw error('自动跟随未运行', 409);
+    this.session.clearGuides();
+    return this.snapshot();
   }
 
   previewPath() {
@@ -578,6 +787,8 @@ class AutoRun {
       config: clone(this.config),
       path: clone(this.path),
       preview: s ? s.previewPath() : [],
+      guides: s ? s.guides() : [],
+      follow: s ? s.followRoute() : [],
     };
     if (!s) return out;
     Object.assign(out, {

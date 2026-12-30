@@ -201,7 +201,15 @@
                   <input id="autoStopDuration" type="number" min="1" max="300" step="1" value="15">
                 </label>
               </div>
-              <p class="hint">停顿平均间隔设为 0 可关闭，实际停顿时长在设定值的一半到一倍半之间随机。</p>
+              <div class="row2">
+                <label>外力 0-1
+                  <input id="autoExternalForce" type="number" min="0" max="1" step="0.05" value="0.5">
+                </label>
+                <label>内力 0-1
+                  <input id="autoInternalForce" type="number" min="0" max="1" step="0.05" value="0.35">
+                </label>
+              </div>
+              <p class="hint">停顿平均间隔设为 0 可关闭，实际停顿时长在设定值的一半到一倍半之间随机。自动跟随路线独立于下发路线，自动跑运行时点击地图添加引导点：外力牵引引导点，内力保持平滑并回弹原路线。</p>
               <label class="check"><input id="autoLoop" type="checkbox" checked> 到路线终点后循环跟随</label>
               <div id="autoState" class="badges auto-state"></div>
               <div class="run-metrics auto-metrics">
@@ -215,6 +223,7 @@
               <div class="buttons">
                 <button id="autoStartBtn" type="button">开始自动跟随</button>
                 <button id="autoStopBtn" type="button" class="ghost">停止自动</button>
+                <button id="autoClearGuides" type="button" class="ghost" disabled>清除引导点</button>
               </div>
             </div>
             <div id="runAdvanced" hidden>

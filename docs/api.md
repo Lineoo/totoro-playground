@@ -36,13 +36,15 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `running` | boolean | 自动跑是否运行 |
 | `message` | string | 停止原因或提示 |
 | `routeName` | string | 当前跟随的路线名 |
-| `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop }` |
+| `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop, externalForce, internalForce }` |
 | `path` | array | 自动跑实际经过的轨迹 `[[latitude, longitude], ...]`，约每秒记录一点，关闭 GPS 时仍记录 |
 | `preview` | array | 按当前路线推算出的后续跟随路径，用于地图预览 |
+| `follow` | array | 自动跑当前实际跟随的 Snake 路线 `[[latitude, longitude], ...]`，独立于小程序下发的路线 |
+| `guides` | array | 当前引导点 `[[latitude, longitude], ...]`，按添加顺序排列 |
 | `latitude`、`longitude` | number | 当前生成的位置 |
 | `speed`、`currentPace`、`averagePace` | number \| null | 当前速度与配速，单位 m/s、秒/公里 |
 | `traveled`、`elapsed` | number | 里程（米）与耗时（秒） |
-| `routeS`、`routeLength` | number | 路线进度与路线长度 |
+| `routeS`、`routeLength` | number | 跟随路线进度与长度 |
 | `mode` | string | `follow` 沿路线或 `join` 正在回到路线 |
 | `stopped`、`stopRemaining` | boolean、number | 是否处于突发停顿及剩余秒数 |
 | `loop` | boolean | 到终点后是否循环 |
@@ -331,8 +333,27 @@ token 失效或学校后端不对会在这里报错。
 | `stopEvery` | number | 否 | 突发停顿平均间隔，秒，0 表示关闭 |
 | `stopDuration` | number | 否 | 停顿时长基准值，实际在 0.5-1.5 倍之间随机 |
 | `loop` | boolean | 否 | 到终点后循环跟随 |
+| `externalForce` | number | 否 | 外力，0-1，默认 0.5，引导点对跟随路线的牵引强度 |
+| `internalForce` | number | 否 | 内力，0-1，默认 0.35，跟随路线的平滑与回弹原路线强度 |
 
 启动需要已经处于跑步状态并加载了路线。只传配置字段时更新配置，运行中立即生效并保留到下一次启动。成功返回最新手机状态。
+
+自动跑的跟随路线是一条独立的 Snake 折线，初始与原路线重合，不会修改小程序下发的路线。引导点通过 `POST /autorun/guides` 添加，外力把附近路段拉向引导点，内力负责平滑并拉回原路线；改变 `externalForce`、`internalForce` 或引导点后重新求解。停止或重新启动自动跑会清空引导点。
+
+### POST `/autorun/guides`
+
+向当前自动跑添加一个引导点，需要自动跑正在运行。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `latitude` | number | 是 | 引导点纬度 |
+| `longitude` | number | 是 | 引导点经度 |
+
+成功返回最新手机状态（同 `GET /state`）。
+
+### DELETE `/autorun/guides`
+
+清空当前引导点并让跟随路线回到原路线。需要自动跑正在运行。成功返回最新手机状态（同 `GET /state`）。
 
 ### POST `/signals`
 

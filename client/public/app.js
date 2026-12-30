@@ -1098,7 +1098,7 @@ async function stopShell() {
 
 function updateMapInfo() {
   $('mapInfo').textContent = mapLoc && mapView
-    ? `定位 ${mapLoc.lat.toFixed(6)}, ${mapLoc.lng.toFixed(6)} · 缩放 ${mapView.getZoom()} · 橙=轨迹 蓝虚=前路`
+    ? `定位 ${mapLoc.lat.toFixed(6)}, ${mapLoc.lng.toFixed(6)} · 缩放 ${mapView.getZoom()} · 橙=轨迹 紫=跟随 红=引导点 蓝虚=前路`
     : '定位: --';
 }
 
@@ -1137,7 +1137,12 @@ function ensureMap() {
     locate.addTo(mapView);
     mapView.on('zoomend', updateMapInfo);
     mapView.on('click', (event) => {
-      if (tab !== 'home' || isRunningMode()) return;
+      if (tab !== 'home') return;
+      if (autorunRunning()) {
+        addAutoGuide(event.latlng.lat, event.latlng.lng);
+        return;
+      }
+      if (isRunningMode()) return;
       setLocationFromMap(event.latlng.lat, event.latlng.lng);
     });
   }
@@ -1184,6 +1189,8 @@ function renderAutoTrail(autorun) {
   autoTrailLayer.clearLayers();
   const path = autorun && Array.isArray(autorun.path) ? autorun.path : [];
   const preview = autorun && Array.isArray(autorun.preview) ? autorun.preview : [];
+  const follow = autorun && Array.isArray(autorun.follow) ? autorun.follow : [];
+  const guides = autorun && Array.isArray(autorun.guides) ? autorun.guides : [];
   if (path.length >= 2) {
     L.polyline(path, { color: '#e67e22', weight: 4, opacity: 0.9 }).addTo(autoTrailLayer);
   }
@@ -1192,6 +1199,12 @@ function renderAutoTrail(autorun) {
   }
   if (preview.length >= 2) {
     L.polyline(preview, { color: '#2b7bba', weight: 3, opacity: 0.85, dashArray: '7 7' }).addTo(autoTrailLayer);
+  }
+  if (follow.length >= 2) {
+    L.polyline(follow, { color: '#8e44ad', weight: 3, opacity: 0.7 }).addTo(autoTrailLayer);
+  }
+  for (const guide of guides) {
+    L.circleMarker([guide[0], guide[1]], { radius: 5, color: '#c0392b', weight: 2, fillColor: '#e74c3c', fillOpacity: 0.9 }).addTo(autoTrailLayer);
   }
 }
 
@@ -1261,6 +1274,20 @@ async function setLocationFromMap(latitude, longitude) {
     notice(`已设置地图位置 ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, 'ok');
     await load(true);
     await refreshRoute(false);
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+}
+
+async function addAutoGuide(latitude, longitude) {
+  try {
+    const result = await api('/api/shell/autorun/guides', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ latitude, longitude }),
+    });
+    renderState(result);
+    notice(`已添加引导点 ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, 'ok');
   } catch (e) {
     notice(e.message, 'err');
   }
@@ -1449,6 +1476,12 @@ function readAutoStops() {
   };
 }
 
+function readAutoForce(id) {
+  const value = Number($(id).value);
+  if (!Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(1, value));
+}
+
 function currentAutoRoute() {
   if (routeData && Array.isArray(routeData.routes)) {
     const route = routeData.routes[Number(routeData.lineDefaultIndex) || 0];
@@ -1473,18 +1506,24 @@ function readAutoConfig() {
   if (jitter === null) throw new Error('配速波动必须是数字');
   const stops = readAutoStops();
   if (!stops) throw new Error('停顿参数必须是数字');
+  const externalForce = readAutoForce('autoExternalForce');
+  if (externalForce === null) throw new Error('外力必须是数字');
+  const internalForce = readAutoForce('autoInternalForce');
+  if (internalForce === null) throw new Error('内力必须是数字');
   return {
     paceSec,
     jitter,
     stopEvery: stops.every,
     stopDuration: stops.duration,
     loop: $('autoLoop').checked,
+    externalForce,
+    internalForce,
   };
 }
 
 function isEditingAutoConfig() {
   const active = document.activeElement && document.activeElement.id;
-  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration'].includes(active);
+  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoExternalForce', 'autoInternalForce'].includes(active);
 }
 
 function syncAutoConfig() {
@@ -1498,6 +1537,8 @@ function syncAutoConfig() {
   $('autoStopEvery').value = c.stopEvery ?? 0;
   $('autoStopDuration').value = c.stopDuration ?? 15;
   $('autoLoop').checked = c.loop !== false;
+  $('autoExternalForce').value = c.externalForce ?? 0.5;
+  $('autoInternalForce').value = c.internalForce ?? 0.35;
 }
 
 async function postAuto(body) {
@@ -1547,6 +1588,7 @@ function updateAutoUi() {
     badges.push(badge('自动跟随中', 'ok'));
     if (ar.mode === 'join') badges.push(badge('正在回到路线', 'warn'));
     if (ar.stopped) badges.push(badge('突然停顿', 'warn'));
+    if (Array.isArray(ar.guides) && ar.guides.length) badges.push(badge('引导点 ' + ar.guides.length, 'info'));
     badges.push(badge(ar.loop ? '循环' : '单程', 'info'));
   } else {
     badges.push(badge('未启动', 'muted'));
@@ -1554,6 +1596,7 @@ function updateAutoUi() {
   }
   stateEl.innerHTML = badges.join('');
   const s = ar && ar.running ? ar : null;
+  $('autoClearGuides').disabled = !(s && Array.isArray(ar.guides) && ar.guides.length);
   $('autoPaceNow').textContent = s && s.currentPace ? formatPace(s.currentPace) : '--';
   $('autoPaceAvg').textContent = s && s.averagePace ? formatPace(s.averagePace) : '--';
   $('autoDistance').textContent = s ? (s.traveled >= 1000 ? (s.traveled / 1000).toFixed(2) + ' km' : Math.round(s.traveled) + ' m') : '--';
@@ -1561,7 +1604,7 @@ function updateAutoUi() {
   $('autoSensors').textContent = s ? (shellState && shellState.signals && !shellState.signals.sensors ? '已关闭' : '模拟中') : '--';
   if (s) {
     const stop = s.stopped ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
-    $('autoHint').textContent = `路线 ${ar.routeName || '--'} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。`;
+    $('autoHint').textContent = `路线 ${ar.routeName || '--'} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。运行时点击地图添加引导点。`;
     return;
   }
   if (ar && ar.message) {
@@ -1796,7 +1839,16 @@ $('autoStartBtn').addEventListener('click', async () => {
 $('autoStopBtn').addEventListener('click', async () => {
   try { await stopAuto('已停止自动跟随'); } catch (e) { notice(e.message, 'err'); }
 });
-for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
+$('autoClearGuides').addEventListener('click', async () => {
+  try {
+    const result = await api('/api/shell/autorun/guides', { method: 'DELETE' });
+    renderState(result);
+    notice('已清除引导点', 'ok');
+  } catch (e) {
+    notice(e.message, 'err');
+  }
+});
+for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoExternalForce', 'autoInternalForce']) $(id).addEventListener('input', applyAutoSettings);
 $('autoLoop').addEventListener('change', applyAutoSettings);
 
 document.addEventListener('change', async (event) => {
