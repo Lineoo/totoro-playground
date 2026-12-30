@@ -4,7 +4,7 @@
 
 shell 默认监听 `http://127.0.0.1:18081`。
 
-- 成功：`200`；`/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 返回最新 `/view` 快照，`PUT /autorun/path` 返回 `{ ok: true }`，其余写操作返回最新手机状态（同 `GET /state`）
+- 成功：`200`；`/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 返回最新 `/view` 快照，`PUT /autorun/path`、`POST /map` 返回 `{ ok: true }`，其余写操作返回最新手机状态（同 `GET /state`）
 - 失败：`{ "error": "..." }`，状态码 `400` 参数或状态错误、`404` 没有该接口、`409` 已经在跑步、`502` 上游请求失败
 
 ### GET `/state`
@@ -246,6 +246,7 @@ token 失效或学校后端不对会在这里报错。
     "pullRefreshing": false,
     "mapViews": {}
   },
+  "location": { "latitude": 32, "longitude": 118 },
   "revision": 12,
   "error": null,
   "loginSkipped": false
@@ -258,8 +259,24 @@ token 失效或学校后端不对会在这里报错。
 | `styles` | 当前页面和用到的组件路径，client 用来调用 `__wxAppCode__[路径 + '.wxss']` 注入样式 |
 | `ui.modal` | 有待回答的原生弹窗，带 `id` 和 `title/content/showCancel/cancelText/confirmText` |
 | `ui.tabBar` | 原生 tabbar 状态和配置（图标是 base64） |
-| `ui.mapViews` | `createMapContext` 写入的地图视图状态 |
+| `ui.mapViews` | `createMapContext` 写入的地图视图状态，按地图 `id` 索引；`seq` 和 `latitude`/`longitude`/`includePoints`/`padding` 是待执行的视图命令，`view` 是 client 回报的实际视野 `{ latitude, longitude, scale, region? }` |
+| `location` | 当前定位 `{ latitude, longitude }`，没有定位时为 `null` |
 | `revision` | 每次渲染或 UI 状态变化递增 |
+
+### POST `/map`
+
+client 上报地图组件的实际视野，供 `getCenterLocation`、`getRegion`、`getScale` 返回当前视角。小程序页面里的地图通常会在初始化、拖动或缩放结束后自动上报。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | string | 否 | 地图 `id`，默认 `map` |
+| `latitude` | number | 是 | 地图中心纬度 |
+| `longitude` | number | 是 | 地图中心经度 |
+| `scale` | number | 是 | 缩放级别，3-20 |
+| `region` | object | 否 | 视野范围 `{ southwest, northeast }`，每项含 `latitude`、`longitude` |
+| `path` | string | 否 | 上报时的页面路径；和当前页面不一致时忽略 |
+
+成功返回 `{ "ok": true }`。
 
 ### POST `/event`
 
@@ -698,7 +715,7 @@ node index.js --shell http://127.0.0.1:18081 --backend http://127.0.0.1:18080
 
 原始小程序页面的渲染入口。`/miniapp.html` 在网页左侧的悬浮面板里用 iframe 加载（按钮打开或收起），轮询 `GET /api/shell/view` 并按返回的渲染树绘制，把点击、输入、触摸、视频事件、弹窗、tabbar、返回和下拉刷新回传给 shell。`/miniapp/template.js` 返回 `app/app-wxss.js` 和各已解包分包 `page-frame.js` 的拼接结果（首次读取后缓存），页面用其中注册的 WXSS 函数按需注入当前页面和组件的样式。
 
-页面栈、组件、事件和微信 API 都在 shell 运行；client 只负责显示。当前范围是首页、跑步、结算、设置、我的和已解包的分包页面；登录页和未解包的分包未纳入，地图是简化的 SVG 路线。
+页面栈、组件、事件和微信 API 都在 shell 运行；client 只负责显示。当前范围是首页、跑步、结算、设置、我的和已解包的分包页面；登录页和未解包的分包未纳入。地图由 client 用 Leaflet 按 `<map>` 组件属性绘制，街道图和卫星图瓦片来自高德，地图视野变化会回传 `POST /map`。
 
 ### GET `/icon/*` `/miniapp-assets/*`
 

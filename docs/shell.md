@@ -27,7 +27,7 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 | App / Page / Component / Behavior 注册 | 已实现 | 读取 `app/app-service.js` 的原始模块，运行 `App.onLaunch`、页面生命周期和组件生命周期 |
 | 路由与页面栈 | 已实现 | `navigateTo`、`redirectTo`、`switchTab`、`reLaunch`、`navigateBack`、`getCurrentPages`、页面 query；`navigateTo` 到 tab 页按 `switchTab` 处理，比微信宽松 |
 | 页面配置 | 已实现 | `app-config.json` 和页面 JSON 里的 `usingComponents`、`window`、`navigationStyle` |
-| 组件系统 | 部分 | properties、data、observers（含 Vant `watch`）、behaviors、created/attached/ready/detached、methods、slots、`triggerEvent`、`selectComponent`、`selectAllComponents`、relations 的 `getRelationNodes`；未实现 relations 的 linked 回调和 externalClasses、pageLifetimes 等 |
+| 组件系统 | 部分 | properties、data、observers（含 Vant `watch`）、behaviors、created/attached/ready/detached、methods、slots、`triggerEvent`、`selectComponent`、`selectAllComponents`、relations 的 `getRelationNodes`、externalClasses 的类名注入；未实现 relations 的 linked 回调、pageLifetimes 等 |
 | WXML 模板 | 已实现 | 在 Node 主 realm 执行 `app/app-wxss.js` 和各已解包分包 `page-frame.js` 里的 `$gwx`，按 `usingComponents` 递归展开组件和 slot |
 | WXSS | 部分 | client 按当前页面和实际用到的组件调用 `__wxAppCode__[*.wxss]` 注入样式；没有组件级样式隔离，样式全部全局生效 |
 | 事件 | 部分 | client 回传 tap、input、change、confirm、touch*、longpress、focus、blur、transitionend 和视频的 play/pause/ended/timeupdate 等事件，支持冒泡和 catch；触摸事件来自 iframe 内的真实 touch 事件（桌面需用 DevTools 设备模式或触摸屏），按住 350ms 不动会合成 longpress；scroll 等尚未接 |
@@ -95,8 +95,10 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 
 ### 地图
 
-- **部分**：`createMapContext` 支持 `moveToLocation`、`includePoints`、`translateMarker`、`getCenterLocation`、`getRegion`、`getScale`，状态会带给 client
-- client 用 SVG 画轨迹、标记和圆圈，不是微信原生地图，没有瓦片和手势拖动
+- **部分**：`map` 组件支持 `latitude`、`longitude`、`scale`、`markers`、`polyline`、`circles`、`showLocation`、`enableSatellite`；marker 支持 `iconPath`、`width`/`height` 和 callout 文本，polyline 支持颜色、线宽和描边，circle 支持描边和填充
+- client 用 Leaflet 渲染地图，街道图和卫星图瓦片来自高德，支持拖拽和滚轮/触摸缩放；视野变化通过 `POST /map` 回报给 shell
+- **部分**：`createMapContext` 支持 `moveToLocation`、`includePoints`、`getCenterLocation`、`getRegion`、`getScale`；`translateMarker` 只回调成功
+- **未实现**：地图事件、`showCompass`、`enable3D`、覆盖物增删接口和动画
 
 ### 授权与用户信息
 
@@ -114,6 +116,6 @@ shell 在 Node 里模拟微信客户端、基础库和原始小程序页面之�
 
 - 登录页、学号绑定、短信验证码、微信授权登录
 - 未解包的其余分包页面：成绩云、全部成绩、学生成绩、阳光跑公告、补卡、准考证、耐力跑成绩、分享等
-- 真实地图、摄像头、音频、视频、支付、蓝牙、语音
+- 微信原生地图及地图事件（瓦片和拖拽由 client 近似）、摄像头、音频、视频、支付、蓝牙、语音
 - 通过 `app.js` 跨进程恢复离线成绩；`RunInfo-*` 只存在本次进程内存里
 - scroll、longpress 等页面事件，以及未列出的其他原生组件行为

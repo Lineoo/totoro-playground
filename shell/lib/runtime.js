@@ -112,6 +112,15 @@ function eachFunction(value, fn) {
   if (typeof value === 'function') fn(value);
 }
 
+function applyExternalClasses(value, map) {
+  if (!map) return value;
+  const names = Object.keys(map);
+  if (!names.length) return value;
+  return String(value).split(/\s+/).filter(Boolean).map((token) => {
+    return Object.prototype.hasOwnProperty.call(map, token) ? map[token] : token;
+  }).filter(Boolean).join(' ');
+}
+
 function mergeConfigList(list) {
   const out = {
     data: {}, properties: {}, methods: {}, observers: {}, externalClasses: [], options: {},
@@ -255,6 +264,7 @@ class MiniApp {
       lastModal: null,
     };
     this.mapViews = new Map();
+    this.mapViewsPage = null;
     this.stylePaths = new Set();
     this.error = null;
     this.installGlobals();
@@ -895,7 +905,8 @@ class MiniApp {
       }
       if (k === 'slot') continue;
       if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
-      if (k === 'style') outAttrs[k] = rpxStyle(v);
+      if (k === 'class') outAttrs[k] = applyExternalClasses(v, ctx.externalClasses);
+      else if (k === 'style') outAttrs[k] = rpxStyle(v);
       else outAttrs[k] = v;
     }
     const node = {
@@ -923,6 +934,15 @@ class MiniApp {
   buildComponentNode(raw, compPath, owner, ctx, path, tagName) {
     this.stylePaths.add(compPath);
     const attrs = raw.attr || {};
+    const cfg = this.componentConfig(compPath);
+    const external = {};
+    const externalByKey = {};
+    for (const name of (cfg && cfg.externalClasses) || []) {
+      external[name] = '';
+      externalByKey[name] = name;
+      const camel = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      if (camel !== name) externalByKey[camel] = name;
+    }
     const listeners = {};
     const hostAttrs = {};
     const propRaw = {};
@@ -936,14 +956,18 @@ class MiniApp {
         continue;
       }
       if (k === 'slot') continue;
+      if (Object.prototype.hasOwnProperty.call(externalByKey, k)) {
+        const value = v === undefined || v === null ? '' : String(v);
+        external[externalByKey[k]] = applyExternalClasses(value, ctx.externalClasses);
+        continue;
+      }
       if (k === 'class' || k === 'style' || k === 'id' || k.startsWith('data-')) {
-        hostAttrs[k] = k === 'style' ? rpxStyle(v) : v;
+        hostAttrs[k] = k === 'class' ? applyExternalClasses(v, ctx.externalClasses) : (k === 'style' ? rpxStyle(v) : v);
         continue;
       }
       if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
       propRaw[k] = v;
     }
-    const cfg = this.componentConfig(compPath);
     const compJson = this.componentJson(compPath);
     const using = {};
     for (const [tag, target] of Object.entries(compJson.usingComponents || {})) {
@@ -988,6 +1012,7 @@ class MiniApp {
       }
     }
     this.visitedComponents.add(instKey);
+    inst.__externalClasses = external;
     if (owner) {
       owner.__components = owner.__components || [];
       if (!owner.__components.includes(inst)) owner.__components.push(inst);
@@ -1023,6 +1048,7 @@ class MiniApp {
             slot: (name) => slotFn(name || 'default', inst),
             ownerKey: 'c:' + inst.__id,
             relationParent: inst,
+            externalClasses: external,
           };
           const compCtxInst = inst;
           const rootChildren = root.children || [];
@@ -1238,8 +1264,10 @@ class MiniApp {
         pagePath: normalizeRoute(i.pagePath), text: i.text || '', iconData: i.iconData || '', selectedIconData: i.selectedIconData || '',
       })),
     };
+    this.ensureMapPage();
     const mapViews = {};
     for (const [id, v] of this.mapViews) mapViews[id] = v;
+    const location = this.runtime.state.location || {};
     return {
       path: page ? page.route : null,
       page: pageInfo,
@@ -1253,6 +1281,9 @@ class MiniApp {
         pullRefreshing: this.ui.pullRefreshing,
         mapViews,
       },
+      location: Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude))
+        ? { latitude: Number(location.latitude), longitude: Number(location.longitude) }
+        : null,
       revision: this.revision,
       error: this.error,
       loginSkipped: !page && !this.runtime.storage.get('token') ? true : false,
@@ -1367,53 +1398,190 @@ class MiniApp {
     this.revision++;
   }
 
+  ensureMapPage() {
+    if (this.mapViewsPage !== this.current) {
+      this.mapViews = new Map();
+      this.mapViewsPage = this.current;
+    }
+  }
+
+  findMapNode(id) {
+    const key = String(id || 'map');
+    let found = null;
+    const walk = (node) => {
+      if (!node || typeof node !== 'object' || found) return;
+      const attrs = node.attr || {};
+      if (node.tag === 'wx-map' && String(attrs.id || 'map') === key) {
+        found = node;
+        return;
+      }
+      for (const child of node.children || []) walk(child);
+    };
+    for (const node of this.tree || []) walk(node);
+    return found;
+  }
+
+  mapCenter(id) {
+    const key = String(id || 'map');
+    const view = this.mapViews.get(key) || {};
+    const reported = view.view || {};
+    const node = this.findMapNode(key);
+    const attrs = (node && node.attr) || {};
+    const loc = this.runtime.state.location || {};
+    const included = Array.isArray(view.includePoints) ? view.includePoints : [];
+    let includeCenter = null;
+    if (included.length) {
+      const lats = included.map((p) => Number(p && p.latitude)).filter(Number.isFinite);
+      const lngs = included.map((p) => Number(p && p.longitude)).filter(Number.isFinite);
+      if (lats.length && lngs.length) {
+        includeCenter = [
+          (Math.min(...lats) + Math.max(...lats)) / 2,
+          (Math.min(...lngs) + Math.max(...lngs)) / 2,
+        ];
+      }
+    }
+    const candidates = [
+      [reported.latitude, reported.longitude],
+      includeCenter,
+      [view.latitude, view.longitude],
+      [attrs.latitude, attrs.longitude],
+    ];
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const [latitude, longitude] = candidate;
+      const lat = Number(latitude);
+      const lng = Number(longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) return { latitude: lat, longitude: lng };
+    }
+    return { latitude: Number(loc.latitude), longitude: Number(loc.longitude) };
+  }
+
+  mapScale(id) {
+    const key = String(id || 'map');
+    const view = this.mapViews.get(key) || {};
+    const reported = view.view || {};
+    const node = this.findMapNode(key);
+    const attrs = (node && node.attr) || {};
+    for (const value of [reported.scale, view.scale, attrs.scale]) {
+      const scale = Number(value);
+      if (Number.isFinite(scale)) return scale;
+    }
+    return 16;
+  }
+
+  mapRegion(id) {
+    const key = String(id || 'map');
+    const view = this.mapViews.get(key) || {};
+    const reported = view.view && view.view.region;
+    if (reported && reported.southwest && reported.northeast) return reported;
+    const center = this.mapCenter(key);
+    const scale = Math.max(1, Math.min(20, this.mapScale(key)));
+    const node = this.findMapNode(key);
+    const style = String(node && node.attr && node.attr.style || '');
+    const width = Number((/(?:^|;)\s*width:\s*([\d.]+)px/.exec(style) || [])[1]) || 390;
+    const height = Number((/(?:^|;)\s*height:\s*([\d.]+)px/.exec(style) || [])[1]) || 844;
+    const world = 256 * Math.pow(2, scale);
+    const rad = center.latitude * Math.PI / 180;
+    const x = (center.longitude + 180) / 360 * world;
+    const y = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * world;
+    const lng = (px) => px / world * 360 - 180;
+    const lat = (py) => Math.atan(Math.sinh(Math.PI * (1 - 2 * py / world))) * 180 / Math.PI;
+    return {
+      southwest: { latitude: lat(y + height / 2), longitude: lng(x - width / 2) },
+      northeast: { latitude: lat(y - height / 2), longitude: lng(x + width / 2) },
+    };
+  }
+
+  reportMap(input) {
+    const o = input || {};
+    if (!this.current || o.path && String(o.path) !== this.current.route) return { ok: true };
+    const key = String(o.id || 'map');
+    const latitude = Number(o.latitude);
+    const longitude = Number(o.longitude);
+    const scale = Number(o.scale);
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      throw Object.assign(new Error('latitude/longitude 不合法'), { status: 400 });
+    }
+    if (!Number.isFinite(scale) || scale < 3 || scale > 20) {
+      throw Object.assign(new Error('scale 不合法'), { status: 400 });
+    }
+    const next = { latitude, longitude, scale: Math.round(scale * 100) / 100 };
+    if (o.region && o.region.southwest && o.region.northeast) {
+      const sw = o.region.southwest;
+      const ne = o.region.northeast;
+      const values = [sw.latitude, sw.longitude, ne.latitude, ne.longitude].map(Number);
+      if (values.every(Number.isFinite)) {
+        next.region = {
+          southwest: { latitude: values[0], longitude: values[1] },
+          northeast: { latitude: values[2], longitude: values[3] },
+        };
+      }
+    }
+    this.ensureMapPage();
+    const view = this.mapViews.get(key) || {};
+    this.mapViews.set(key, Object.assign({}, view, { view: next }));
+    this.revision++;
+    return { ok: true };
+  }
+
   createMapContext(id) {
     const app = this;
     const key = String(id || 'map');
+    app.ensureMapPage();
+    const complete = (opts, result) => {
+      const o = opts || {};
+      if (typeof o.success === 'function') setImmediate(() => o.success(result));
+      if (typeof o.complete === 'function') setImmediate(() => o.complete(result));
+    };
     return {
       moveToLocation(opts) {
         const o = opts || {};
+        app.ensureMapPage();
         const loc = app.runtime.state.location || {};
+        const latitude = o.latitude !== undefined ? Number(o.latitude) : Number(loc.latitude);
+        const longitude = o.longitude !== undefined ? Number(o.longitude) : Number(loc.longitude);
         const view = app.mapViews.get(key) || {};
-        app.mapViews.set(key, Object.assign({}, view, {
-          latitude: o.latitude !== undefined ? Number(o.latitude) : Number(loc.latitude),
-          longitude: o.longitude !== undefined ? Number(o.longitude) : Number(loc.longitude),
-        }));
+        const next = Object.assign({}, view, {
+          seq: (Number(view.seq) || 0) + 1,
+          latitude,
+          longitude,
+        });
+        if (Number.isFinite(Number(o.scale))) next.scale = Number(o.scale);
+        delete next.includePoints;
+        delete next.padding;
+        delete next.view;
+        app.mapViews.set(key, next);
         app.revision++;
-        if (typeof o.success === 'function') setImmediate(() => o.success({}));
-        if (typeof o.complete === 'function') setImmediate(() => o.complete({}));
+        complete(o, {});
       },
       includePoints(opts) {
         const o = opts || {};
+        app.ensureMapPage();
         const view = app.mapViews.get(key) || {};
-        app.mapViews.set(key, Object.assign({}, view, { includePoints: o.points || [] }));
+        const next = Object.assign({}, view, {
+          seq: (Number(view.seq) || 0) + 1,
+          includePoints: Array.isArray(o.points) ? o.points : [],
+        });
+        if (Array.isArray(o.padding)) next.padding = o.padding;
+        delete next.view;
+        app.mapViews.set(key, next);
         app.revision++;
-        if (typeof o.success === 'function') setImmediate(() => o.success({}));
-        if (typeof o.complete === 'function') setImmediate(() => o.complete({}));
+        complete(o, {});
       },
       translateMarker(opts) {
-        if (opts && typeof opts.success === 'function') setImmediate(() => opts.success({}));
-        if (opts && typeof opts.complete === 'function') setImmediate(() => opts.complete({}));
+        complete(opts, {});
       },
       getCenterLocation(opts) {
-        const o = opts || {};
-        const view = app.mapViews.get(key) || {};
-        const loc = app.runtime.state.location || {};
-        const result = { latitude: view.latitude !== undefined ? view.latitude : loc.latitude, longitude: view.longitude !== undefined ? view.longitude : loc.longitude };
-        if (typeof o.success === 'function') setImmediate(() => o.success(result));
-        if (typeof o.complete === 'function') setImmediate(() => o.complete(result));
+        app.ensureMapPage();
+        complete(opts, app.mapCenter(key));
       },
       getRegion(opts) {
-        const o = opts || {};
-        const result = { southwest: { latitude: 0, longitude: 0 }, northeast: { latitude: 1, longitude: 1 } };
-        if (typeof o.success === 'function') setImmediate(() => o.success(result));
-        if (typeof o.complete === 'function') setImmediate(() => o.complete(result));
+        app.ensureMapPage();
+        complete(opts, app.mapRegion(key));
       },
       getScale(opts) {
-        const o = opts || {};
-        const result = { scale: 16 };
-        if (typeof o.success === 'function') setImmediate(() => o.success(result));
-        if (typeof o.complete === 'function') setImmediate(() => o.complete(result));
+        app.ensureMapPage();
+        complete(opts, { scale: app.mapScale(key) });
       },
     };
   }

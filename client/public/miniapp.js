@@ -32,47 +32,390 @@
     const wrap = el('wx-map');
     if (a.class) wrap.className = a.class;
     if (a.style) wrap.setAttribute('style', a.style);
-    const view = (snapshot && snapshot.ui && snapshot.ui.mapViews && snapshot.ui.mapViews[a.id]) || null;
-    const all = [];
-    for (const pl of a.polyline || []) for (const q of pl.points || []) all.push([Number(q.latitude), Number(q.longitude)]);
-    if (view && Array.isArray(view.includePoints)) {
-      for (const q of view.includePoints) all.push([Number(q.latitude), Number(q.longitude)]);
-    }
-    const pts = all.filter((p) => p.every(Number.isFinite));
-    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-    for (const p of pts) {
-      minLat = Math.min(minLat, p[0]); maxLat = Math.max(maxLat, p[0]);
-      minLng = Math.min(minLng, p[1]); maxLng = Math.max(maxLng, p[1]);
-    }
-    if (pts.length) {
-      const padLat = (maxLat - minLat) * 0.15 || 0.001;
-      const padLng = (maxLng - minLng) * 0.15 || 0.001;
-      minLat -= padLat; maxLat += padLat; minLng -= padLng; maxLng += padLng;
-      const W = 390, H = 844;
-      const xy = (p) => [((p[1] - minLng) / (maxLng - minLng)) * W, H - ((p[0] - minLat) / (maxLat - minLat)) * H];
-      const lines = (a.polyline || []).map((pl) => {
-        const list = (pl.points || []).map((q) => xy([Number(q.latitude), Number(q.longitude)]));
-        return '<polyline points="' + list.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') +
-          '" fill="none" stroke="' + (pl.color || '#07c160') + '" stroke-width="' + (pl.width || 6) + '"/>';
-      }).join('');
-      const marks = (a.markers || []).map((m) => {
-        const c = xy([Number(m.latitude), Number(m.longitude)]);
-        const color = m.callout && m.callout.color ? m.callout.color : '#ff4d4f';
-        return '<circle cx="' + c[0].toFixed(1) + '" cy="' + c[1].toFixed(1) + '" r="6" fill="' + color + '" stroke="#fff" stroke-width="2"/>';
-      }).join('');
-      wrap.innerHTML = '<svg viewBox="0 0 390 844" preserveAspectRatio="none">' + lines + marks + '</svg>';
-    } else {
-      wrap.innerHTML = '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#999">地图</div>';
-    }
-    const layer = el('div');
-    layer.setAttribute('style', 'position:absolute;inset:0;');
-    for (const child of node.children || []) {
-      const d = renderNode(child, snapshot);
-      if (d) layer.appendChild(d);
-    }
-    wrap.appendChild(layer);
     if (node.nid !== undefined) wrap.setAttribute('data-nid', String(node.nid));
+    const map = el('div');
+    map.className = 'dsh-map';
+    wrap.appendChild(map);
+    if (node.children && node.children.length) {
+      const layer = el('div');
+      layer.className = 'dsh-map-overlay';
+      for (const child of node.children) {
+        const d = renderNode(child, snapshot);
+        if (d) layer.appendChild(d);
+      }
+      wrap.appendChild(layer);
+    }
     return wrap;
+  }
+
+  const maps = new Map();
+  const DEFAULT_MARKER = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36"><path d="M14 1C6.8 1 1 6.8 1 14c0 9.5 13 21 13 21s13-11.5 13-21C27 6.8 21.2 1 14 1z" fill="#07c160" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="#fff"/></svg>');
+
+  function mapEscape(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function mapColor(value, fallback) {
+    const text = String(value || '').trim();
+    if (!text) return { color: fallback, opacity: 1 };
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text);
+    if (hex) {
+      let h = hex[1];
+      if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+      if (h.length === 8) return { color: '#' + h.slice(0, 6), opacity: parseInt(h.slice(6), 16) / 255 };
+      return { color: '#' + h, opacity: 1 };
+    }
+    const rgb = /^rgba?\(([^)]+)\)$/i.exec(text);
+    if (rgb) {
+      const parts = rgb[1].split(',').map((s) => Number(s.trim()));
+      if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) {
+        const alpha = parts.length > 3 && Number.isFinite(parts[3]) ? parts[3] : 1;
+        return { color: 'rgb(' + parts.slice(0, 3).join(',') + ')', opacity: Math.max(0, Math.min(1, alpha)) };
+      }
+    }
+    return { color: text, opacity: 1 };
+  }
+
+  function mapPoint(p) {
+    if (!p) return null;
+    const latitude = Number(p.latitude);
+    const longitude = Number(p.longitude);
+    return Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : null;
+  }
+
+  function mapPoints(list) {
+    return (Array.isArray(list) ? list : []).map(mapPoint).filter(Boolean);
+  }
+
+  function mapFeatureBounds(a) {
+    const points = [];
+    for (const m of a.markers || []) { const p = mapPoint(m); if (p) points.push(p); }
+    for (const pl of a.polyline || []) for (const p of mapPoints(pl.points)) points.push(p);
+    for (const c of a.circles || []) { const p = mapPoint(c); if (p) points.push(p); }
+    return points.length ? L.latLngBounds(points) : null;
+  }
+
+  function mapNodes(tree) {
+    const out = [];
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.tag === 'wx-map') out.push(node);
+      for (const child of node.children || []) if (child && typeof child === 'object') walk(child);
+    };
+    walk(tree);
+    return out;
+  }
+
+  function scheduleMapReport(entry) {
+    if (!entry.ready) return;
+    if (entry.reportTimer) clearTimeout(entry.reportTimer);
+    entry.reportTimer = setTimeout(() => {
+      entry.reportTimer = null;
+      const center = entry.map.getCenter();
+      const bounds = entry.map.getBounds();
+      post('/api/shell/map', {
+        id: entry.id,
+        path: state.path || undefined,
+        latitude: center.lat,
+        longitude: center.lng,
+        scale: entry.map.getZoom(),
+        region: {
+          southwest: { latitude: bounds.getSouth(), longitude: bounds.getWest() },
+          northeast: { latitude: bounds.getNorth(), longitude: bounds.getEast() },
+        },
+      });
+    }, 120);
+  }
+
+  function disposeMap(entry) {
+    if (entry.reportTimer) clearTimeout(entry.reportTimer);
+    if (entry.resizeObserver) entry.resizeObserver.disconnect();
+    if (entry.attribution) entry.attribution.remove();
+    try { entry.map.remove(); } catch (e) {}
+  }
+
+  function createMapEntry(key, id, element) {
+    const container = element.querySelector('.dsh-map');
+    const map = L.map(container, {
+      zoomControl: false,
+      attributionControl: false,
+      preferCanvas: true,
+      minZoom: 3,
+      maxZoom: 19,
+    });
+    for (const [name, zIndex] of [['dsh-circles', 410], ['dsh-lines', 420], ['dsh-location', 640]]) {
+      map.createPane(name);
+      map.getPane(name).style.zIndex = String(zIndex);
+    }
+    const street = L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+      subdomains: '1234',
+      maxZoom: 19,
+      maxNativeZoom: 18,
+      attribution: '© 高德地图',
+    });
+    const satellite = L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+      subdomains: '1234',
+      maxZoom: 19,
+      maxNativeZoom: 18,
+      attribution: '© 高德地图',
+    });
+    street.addTo(map);
+    const entry = {
+      key,
+      id,
+      element,
+      container,
+      map,
+      street,
+      satellite,
+      satelliteOn: false,
+      seq: 0,
+      nodeKey: '',
+      markersKey: '',
+      linesKey: '',
+      circlesKey: '',
+      locationKey: '',
+      ready: false,
+      reportTimer: null,
+      resizeObserver: null,
+      attribution: null,
+    };
+    entry.circlesLayer = L.layerGroup().addTo(map);
+    entry.linesLayer = L.layerGroup().addTo(map);
+    entry.markersLayer = L.layerGroup().addTo(map);
+    entry.locationLayer = L.layerGroup().addTo(map);
+    entry.attribution = el('div');
+    entry.attribution.className = 'dsh-map-attrib';
+    entry.attribution.textContent = '© 高德地图';
+    container.appendChild(entry.attribution);
+    map.on('moveend zoomend', () => scheduleMapReport(entry));
+    if (typeof ResizeObserver !== 'undefined') {
+      entry.resizeObserver = new ResizeObserver(() => {
+        entry.map.invalidateSize();
+        scheduleMapReport(entry);
+      });
+      entry.resizeObserver.observe(container);
+    }
+    return entry;
+  }
+
+  function applyMapView(entry, node, snapshot) {
+    const a = node.attr || {};
+    const published = (snapshot.ui && snapshot.ui.mapViews && snapshot.ui.mapViews[entry.id]) || {};
+    const seq = Number(published.seq) || 0;
+    const command = seq > entry.seq;
+    if (command) entry.seq = seq;
+    const center = mapPoint(a);
+    const scale = Number(a.scale);
+    const nodeKey = [a.latitude, a.longitude, a.scale].join('|');
+    const nodeChanged = nodeKey !== entry.nodeKey;
+    if (nodeChanged) entry.nodeKey = nodeKey;
+    if (command) {
+      if (Array.isArray(published.includePoints)) {
+        const points = mapPoints(published.includePoints);
+        if (points.length > 1) {
+          const padding = Array.isArray(published.padding) ? published.padding.map(Number) : [];
+          const pad = (i) => (Number.isFinite(padding[i]) ? padding[i] : 0);
+          entry.map.fitBounds(L.latLngBounds(points), {
+            paddingTopLeft: [pad(3), pad(0)],
+            paddingBottomRight: [pad(1), pad(2)],
+            maxZoom: 19,
+            animate: false,
+          });
+        } else if (points.length === 1) {
+          const zoom = Number.isFinite(Number(published.scale)) ? Number(published.scale) : (Number.isFinite(scale) ? scale : 16);
+          entry.map.setView(points[0], zoom, { animate: false });
+        }
+      } else if (center) {
+        const zoom = Number.isFinite(Number(published.scale)) ? Number(published.scale) : (Number.isFinite(scale) ? scale : 16);
+        entry.map.setView(center, zoom, { animate: false });
+      }
+    } else if (nodeChanged) {
+      let target = center;
+      if (!target || (target[0] === 0 && target[1] === 0)) {
+        const loc = snapshot.location;
+        if (loc && Number.isFinite(Number(loc.latitude)) && Number.isFinite(Number(loc.longitude))) {
+          target = [Number(loc.latitude), Number(loc.longitude)];
+        }
+      }
+      const zoom = Number.isFinite(scale) ? Math.max(3, Math.min(20, scale)) : 16;
+      if (target) {
+        entry.map.setView(target, zoom, { animate: false });
+      } else {
+        const bounds = mapFeatureBounds(a);
+        if (bounds) entry.map.fitBounds(bounds, { maxZoom: 19, animate: false });
+      }
+    }
+  }
+
+  function updateMapEntry(entry, node, snapshot) {
+    const a = node.attr || {};
+    applyMapView(entry, node, snapshot);
+    const satelliteOn = a.enableSatellite === true || a.enableSatellite === 'true' || a.enableSatellite === 1;
+    if (satelliteOn !== entry.satelliteOn) {
+      if (satelliteOn) {
+        entry.map.removeLayer(entry.street);
+        entry.satellite.addTo(entry.map);
+      } else {
+        entry.map.removeLayer(entry.satellite);
+        entry.street.addTo(entry.map);
+      }
+      entry.satelliteOn = satelliteOn;
+    }
+    const markers = Array.isArray(a.markers) ? a.markers : [];
+    const markersKey = JSON.stringify(markers);
+    if (markersKey !== entry.markersKey) {
+      entry.markersKey = markersKey;
+      entry.markersLayer.clearLayers();
+      for (const m of markers) {
+        const point = mapPoint(m);
+        if (!point) continue;
+        const width = Number(m.width) || 28;
+        const height = Number(m.height) || 36;
+        const icon = L.icon({
+          iconUrl: m.iconPath ? assetSrc(m.iconPath) : DEFAULT_MARKER,
+          iconSize: [width, height],
+          iconAnchor: [width / 2, height],
+        });
+        const marker = L.marker(point, { icon, zIndexOffset: Number(m.zIndex) || 0 });
+        if (m.callout && m.callout.content) {
+          const callout = m.callout;
+          const content = '<span style="color:' + mapColor(callout.color, '#000').color + ';font-size:' + (Number(callout.fontSize) || 12) + 'px">' +
+            mapEscape(callout.content) + '</span>';
+          const anchorY = Number(callout.anchorY) || 0;
+          marker.bindTooltip(content, {
+            permanent: callout.display !== 'BYCLICK',
+            direction: 'top',
+            offset: [0, -height + anchorY],
+            className: 'dsh-map-callout',
+            opacity: 1,
+            interactive: false,
+          });
+        }
+        entry.markersLayer.addLayer(marker);
+      }
+    }
+    const lines = Array.isArray(a.polyline) ? a.polyline : [];
+    const linesKey = JSON.stringify(lines);
+    if (linesKey !== entry.linesKey) {
+      entry.linesKey = linesKey;
+      entry.linesLayer.clearLayers();
+      for (const pl of lines) {
+        const points = mapPoints(pl.points);
+        if (points.length < 2) continue;
+        const width = Number(pl.width) || 6;
+        const color = mapColor(pl.color, '#07c160');
+        const borderWidth = Number(pl.borderWidth) || 0;
+        if (borderWidth > 0 && pl.borderColor) {
+          entry.linesLayer.addLayer(L.polyline(points, {
+            pane: 'dsh-lines',
+            color: mapColor(pl.borderColor, '#fff').color,
+            weight: width + borderWidth * 2,
+            opacity: 1,
+            interactive: false,
+          }));
+        }
+        entry.linesLayer.addLayer(L.polyline(points, {
+          pane: 'dsh-lines',
+          color: color.color,
+          weight: width,
+          opacity: color.opacity,
+          dashArray: pl.dottedLine ? '6 6' : null,
+          lineJoin: 'round',
+          lineCap: 'round',
+          interactive: false,
+        }));
+      }
+    }
+    const circles = Array.isArray(a.circles) ? a.circles : [];
+    const circlesKey = JSON.stringify(circles);
+    if (circlesKey !== entry.circlesKey) {
+      entry.circlesKey = circlesKey;
+      entry.circlesLayer.clearLayers();
+      for (const c of circles) {
+        const point = mapPoint(c);
+        if (!point) continue;
+        const stroke = mapColor(c.color, '#007aff');
+        const fill = mapColor(c.fillColor, stroke.color);
+        entry.circlesLayer.addLayer(L.circle(point, {
+          pane: 'dsh-circles',
+          radius: Number(c.radius) || 0,
+          color: stroke.color,
+          opacity: stroke.opacity,
+          weight: Number(c.strokeWidth) || 1,
+          fillColor: fill.color,
+          fillOpacity: c.fillColor ? fill.opacity : 0,
+          interactive: false,
+        }));
+      }
+    }
+    const showLocation = a.showLocation === true || a.showLocation === 'true' || a.showLocation === 1;
+    const loc = snapshot.location && mapPoint(snapshot.location);
+    const locationPoint = showLocation ? (loc || center) : null;
+    const locationKey = locationPoint ? locationPoint[0].toFixed(6) + ',' + locationPoint[1].toFixed(6) : '';
+    if (locationKey !== entry.locationKey) {
+      entry.locationKey = locationKey;
+      entry.locationLayer.clearLayers();
+      if (locationPoint) {
+        entry.locationLayer.addLayer(L.circleMarker(locationPoint, {
+          pane: 'dsh-location',
+          radius: 18,
+          color: 'transparent',
+          fillColor: '#1a73e8',
+          fillOpacity: 0.16,
+          interactive: false,
+        }));
+        entry.locationLayer.addLayer(L.circleMarker(locationPoint, {
+          pane: 'dsh-location',
+          radius: 7,
+          color: '#fff',
+          opacity: 1,
+          weight: 2,
+          fillColor: '#1a73e8',
+          fillOpacity: 1,
+          interactive: false,
+        }));
+      }
+    }
+    if (!entry.ready) {
+      entry.ready = true;
+      entry.map.invalidateSize();
+      scheduleMapReport(entry);
+    }
+  }
+
+  function syncMaps(snapshot) {
+    if (!snapshot || !snapshot.tree) return;
+    const alive = new Set();
+    for (const node of mapNodes(snapshot.tree)) {
+      const a = node.attr || {};
+      const key = a.id ? 'id:' + String(a.id) : 'nid:' + node.nid;
+      const element = appEl.querySelector('wx-map[data-nid="' + node.nid + '"]');
+      if (!element) continue;
+      let entry = maps.get(key);
+      if (entry && entry.element !== element) {
+        disposeMap(entry);
+        maps.delete(key);
+        entry = null;
+      }
+      if (!entry) {
+        if (typeof L === 'undefined') {
+          const box = element.querySelector('.dsh-map');
+          if (box) box.textContent = 'Leaflet 未加载';
+          continue;
+        }
+        entry = createMapEntry(key, String(a.id || 'map'), element);
+        maps.set(key, entry);
+      }
+      alive.add(key);
+      updateMapEntry(entry, node, snapshot);
+    }
+    for (const [key, entry] of Array.from(maps)) {
+      if (!alive.has(key)) {
+        disposeMap(entry);
+        maps.delete(key);
+      }
+    }
   }
 
   function setAttrs(node, out) {
@@ -315,6 +658,7 @@
       pageScroll.scrollTop = scrollTop;
     }
     renderChrome(snap);
+    syncMaps(snap);
   }
 
   function reconcileChildren(parent, nextParent) {
@@ -342,6 +686,7 @@
     if (current.tagName === 'WX-INPUT' || current.tagName === 'WX-TEXTAREA') {
       return current.contains(document.activeElement) ? current : incoming;
     }
+    if (current.classList && current.classList.contains('dsh-map')) return current;
     for (const attr of Array.from(current.attributes)) {
       if (!incoming.hasAttribute(attr.name)) current.removeAttribute(attr.name);
     }

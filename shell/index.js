@@ -34,6 +34,7 @@ API（JSON）:
   DELETE /scan                     清空扫码返回值
   GET    /route                    加载并返回当前任务和路线（开跑前）?runType=0
   GET    /view                     读取当前页面的渲染树和原生 UI 状态
+  POST   /map                      上报地图视野 { id, latitude, longitude, scale, region? }
   POST   /event                    回传页面事件 { type, path, detail }
   POST   /modal                    响应弹窗 { id, confirm }
   POST   /tabbar                   切换 tab { index }
@@ -172,6 +173,9 @@ function createServer(phone) {
       if (method === 'POST' && pathname === '/pull-refresh') {
         phone.miniapp.triggerPullDownRefresh();
         return send(res, 200, viewSafe(phone.miniapp.snapshotView(), new Set()));
+      }
+      if (method === 'POST' && pathname === '/map') {
+        return send(res, 200, phone.miniapp.reportMap(body));
       }
       if (method === 'POST' && pathname === '/token') result = await phone.setToken(body);
       else if (method === 'POST' && pathname === '/device') result = phone.setDevice(body);
