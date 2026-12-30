@@ -26,7 +26,7 @@ API（JSON）:
   POST   /accelerometer            { x, y, z, timestamp? }
   POST   /gyroscope                { x, y, z, timestamp? }
   POST   /auto-push                { gps?, gpsInterval?, sensors?, sensorInterval?, jitter? }
-  POST   /autorun                  { action?: start|stop, path?, paceSec?, jitter?, stopEvery?, stopDuration?, loop? }
+  POST   /autorun                  { action?: start|stop, path?, paceSec?, jitter?, stopEvery?, stopDuration?, loop?, offsetRange? }
   PUT    /autorun/path             { path: [[latitude, longitude], ...] } 替换跟随路径
   POST   /signals                  { gps?, sensors? }
   POST   /camera                   { base64 } 或 { path }

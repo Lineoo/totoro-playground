@@ -1261,6 +1261,8 @@ function ensureMap() {
     mapView = L.map('map', { preferCanvas: true }).setView([mapLoc ? mapLoc.lat : 32, mapLoc ? mapLoc.lng : 118], 16);
     mapView.createPane('guideFollow');
     mapView.getPane('guideFollow').style.zIndex = 450;
+    mapView.createPane('autoTrail');
+    mapView.getPane('autoTrail').style.zIndex = 470;
     const satellite = L.tileLayer('https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
       maxZoom: 19,
       maxNativeZoom: 18,
@@ -1361,10 +1363,10 @@ function renderAutoTrail(autorun) {
   const pathKey = path.length ? `${path.length}|${path[0][0]}|${last[0]}|${last[1]}` : '0';
   if (pathKey !== autoPathKey) {
     autoPathKey = pathKey;
-    if (!autoPathLine) autoPathLine = L.polyline([], { color: '#e67e22', weight: 4, opacity: 0.9 }).addTo(mapView);
+    if (!autoPathLine) autoPathLine = L.polyline([], { color: '#e67e22', weight: 4, opacity: 0.9, pane: 'autoTrail' }).addTo(mapView);
     autoPathLine.setLatLngs(path);
     if (path.length) {
-      if (!autoPathStart) autoPathStart = L.circleMarker(path[0], { radius: 4, color: '#e67e22', weight: 2, fillOpacity: 0.6 }).addTo(mapView);
+      if (!autoPathStart) autoPathStart = L.circleMarker(path[0], { radius: 4, color: '#e67e22', weight: 2, fillOpacity: 0.6, pane: 'autoTrail' }).addTo(mapView);
       autoPathStart.setLatLng(path[0]);
     } else if (autoPathStart) {
       autoPathStart.setStyle({ opacity: 0, fillOpacity: 0 });
@@ -2031,18 +2033,21 @@ function readAutoConfig() {
   if (jitter === null) throw new Error('配速波动必须是数字');
   const stops = readAutoStops();
   if (!stops) throw new Error('停顿参数必须是数字');
+  const offsetRange = Number($('autoOffsetRange').value);
+  if (!Number.isFinite(offsetRange)) throw new Error('路线偏移半径必须是数字');
   return {
     paceSec,
     jitter,
     stopEvery: stops.every,
     stopDuration: stops.duration,
     loop: $('autoLoop').checked,
+    offsetRange: Math.max(0, Math.min(500, offsetRange)),
   };
 }
 
 function isEditingAutoConfig() {
   const active = document.activeElement && document.activeElement.id;
-  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration'].includes(active);
+  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoOffsetRange'].includes(active);
 }
 
 function syncAutoConfig() {
@@ -2056,6 +2061,7 @@ function syncAutoConfig() {
   $('autoStopEvery').value = c.stopEvery ?? 0;
   $('autoStopDuration').value = c.stopDuration ?? 15;
   $('autoLoop').checked = c.loop !== false;
+  $('autoOffsetRange').value = c.offsetRange ?? 0;
 }
 
 async function postAuto(body) {
@@ -2136,7 +2142,7 @@ function updateAutoUi() {
   stateEl.innerHTML = badges.join('');
   const s = ar && ar.running ? ar : null;
   $('autoPaceNow').textContent = s && s.currentPace ? formatPace(s.currentPace) : '--';
-  $('autoPaceAvg').textContent = s && s.averagePace ? formatPace(s.averagePace) : '--';
+  $('autoOffset').textContent = s ? Math.hypot((s.offset && s.offset.x) || 0, (s.offset && s.offset.y) || 0).toFixed(1) + ' m' : '--';
   $('autoDistance').textContent = s ? (s.traveled >= 1000 ? (s.traveled / 1000).toFixed(2) + ' km' : Math.round(s.traveled) + ' m') : '--';
   if (s) {
     const stop = s.stopped ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
@@ -2391,7 +2397,7 @@ $('autoToggleBtn').addEventListener('click', async () => {
     notice(e.message, 'err');
   }
 });
-for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
+for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoOffsetRange']) $(id).addEventListener('input', applyAutoSettings);
 for (const id of ['autoExternalForce', 'autoInternalForce']) $(id).addEventListener('input', applyAutoForces);
 $('autoLoop').addEventListener('change', applyAutoSettings);
 

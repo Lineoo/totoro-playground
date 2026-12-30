@@ -37,7 +37,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | --- | --- | --- |
 | `running` | boolean | 自动跑是否运行 |
 | `message` | string | 停止原因或提示 |
-| `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop }` |
+| `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop, offsetRange }` |
 | `path` | array | 自动跑实际经过的轨迹 `[[latitude, longitude], ...]`，约每秒记录一点，关闭 GPS 时仍记录 |
 | `latitude`、`longitude` | number | 当前生成的位置 |
 | `speed`、`currentPace`、`averagePace` | number \| null | 当前速度与配速，单位 m/s、秒/公里 |
@@ -46,6 +46,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `mode` | string | `follow` 沿路线或 `join` 正在回到路线 |
 | `stopped`、`stopRemaining` | boolean、number | 是否处于突发停顿及剩余秒数 |
 | `loop` | boolean | 到终点后是否循环 |
+| `offset` | object | 当前相对路线的随机偏移 `{ x, y }`，单位米，x 向东、y 向北 |
 
 `run` 字段：
 
@@ -340,10 +341,13 @@ token 失效或学校后端不对会在这里报错。
 | `stopEvery` | number | 否 | 突发停顿平均间隔，秒，0 表示关闭 |
 | `stopDuration` | number | 否 | 停顿时长基准值，实际在 0.5-1.5 倍之间随机 |
 | `loop` | boolean | 否 | 到终点后循环跟随 |
+| `offsetRange` | number | 否 | 自动跑位置相对路线的随机平滑偏移半径，米，0-500，默认 0 |
 
 启动需要已经处于跑步状态并携带 `path`。只传配置字段时更新配置，运行中立即生效并保留到下一次启动。成功返回最新手机状态。
 
 引导点、Snake 变形和路径计算由 client 负责，shell 只跟随 client 提供的最终路径。
+
+启用 `offsetRange` 后，自动跑在每个 tick 让位置相对路线做有界平滑随机漂移，偏移量始终不超过该半径；跑动时连续变化，停顿时保持。
 
 ### PUT `/autorun/path`
 

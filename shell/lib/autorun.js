@@ -3,7 +3,7 @@ const { clone } = require('./wx');
 
 const EARTH_RADIUS = 6378137;
 const STOP_TICK = 50;
-const DEFAULTS = { paceSec: 330, jitter: 0.06, stopEvery: 180, stopDuration: 15, loop: true };
+const DEFAULTS = { paceSec: 330, jitter: 0.06, stopEvery: 180, stopDuration: 15, loop: true, offsetRange: 0 };
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -113,6 +113,7 @@ class Session {
     this.stopEvery = clamp(Number(o.stopEvery) || 0, 0, 3600);
     this.stopDuration = clamp(Number(o.stopDuration) || 15, 1, 300);
     this.loop = o.loop !== false;
+    this.offsetRange = clamp(Number(o.offsetRange) || 0, 0, 500);
     this.latitude = Number.isFinite(Number(o.latitude)) ? Number(o.latitude) : this.route.points[0][0];
     this.longitude = Number.isFinite(Number(o.longitude)) ? Number(o.longitude) : this.route.points[0][1];
     this.routeS = 0;
@@ -130,6 +131,9 @@ class Session {
     this.heading = 0;
     this.stopRemaining = 0;
     this.stopAt = this.stopEvery > 0 ? this.drawStopDelay() : Infinity;
+    this.offsetX = 0;
+    this.offsetY = 0;
+    this.offsetTau = 60;
 
     const nearest = this.route.nearest(this.latitude, this.longitude);
     this.routeS = nearest.s;
@@ -144,6 +148,7 @@ class Session {
       this.join = nearest;
       this.heading = bearing(this.latitude, this.longitude, nearest.latitude, nearest.longitude);
     }
+    this.base = [this.latitude, this.longitude];
   }
 
   setPace(seconds) {
@@ -185,19 +190,66 @@ class Session {
     this.loop = !!loop;
   }
 
+  setOffsetRange(range) {
+    const value = clamp(Number(range) || 0, 0, 500);
+    this.offsetRange = value;
+    const magnitude = Math.hypot(this.offsetX, this.offsetY);
+    if (!value) {
+      this.offsetX = 0;
+      this.offsetY = 0;
+    } else if (magnitude > value) {
+      const k = value / magnitude;
+      this.offsetX *= k;
+      this.offsetY *= k;
+    }
+  }
+
+  walkOffset(dt) {
+    if (this.offsetRange <= 0) {
+      this.offsetX = 0;
+      this.offsetY = 0;
+      return;
+    }
+    const sigma = this.offsetRange / 3;
+    const k = Math.sqrt((2 * dt) / this.offsetTau);
+    this.offsetX += (-this.offsetX / this.offsetTau) * dt + sigma * k * gauss();
+    this.offsetY += (-this.offsetY / this.offsetTau) * dt + sigma * k * gauss();
+    const magnitude = Math.hypot(this.offsetX, this.offsetY);
+    if (magnitude > this.offsetRange) {
+      const scale = this.offsetRange / magnitude;
+      this.offsetX *= scale;
+      this.offsetY *= scale;
+    }
+  }
+
+  place(lat, lng) {
+    this.base = [lat, lng];
+    if (this.mode !== 'follow' || this.offsetRange <= 0) {
+      this.latitude = lat;
+      this.longitude = lng;
+      return;
+    }
+    const cosLat = Math.max(0.01, Math.cos(rad(lat)));
+    this.latitude = lat + this.offsetY / 111320;
+    this.longitude = lng + this.offsetX / (111320 * cosLat);
+  }
+
   setPath(points) {
     this.route = new Route(points);
-    const nearest = this.route.nearest(this.latitude, this.longitude);
+    const from = this.mode === 'follow' && this.offsetRange > 0 ? this.base : [this.latitude, this.longitude];
+    const nearest = this.route.nearest(from[0], from[1]);
     this.routeS = nearest.s;
     if (nearest.distance > 2) {
       this.mode = 'join';
       this.join = { latitude: nearest.latitude, longitude: nearest.longitude, s: nearest.s, distance: nearest.distance };
+      this.offsetX = 0;
+      this.offsetY = 0;
+      this.base = [this.latitude, this.longitude];
       this.heading = bearing(this.latitude, this.longitude, nearest.latitude, nearest.longitude);
     } else {
       this.mode = 'follow';
       this.join = null;
-      this.latitude = nearest.latitude;
-      this.longitude = nearest.longitude;
+      this.place(nearest.latitude, nearest.longitude);
       this.heading = this.routeHeading();
     }
   }
@@ -282,6 +334,7 @@ class Session {
           this.join = null;
         }
         this.traveled += moved;
+        this.base = [this.latitude, this.longitude];
       } else {
         const route = this.route;
         if (route.closed && this.loop) {
@@ -310,8 +363,8 @@ class Session {
         }
 
         const point = route.pointAt(this.routeS);
-        this.latitude = point[0];
-        this.longitude = point[1];
+        this.walkOffset(dt);
+        this.place(point[0], point[1]);
         this.traveled += moved;
       }
     }
@@ -421,6 +474,11 @@ class AutoRun {
       if (typeof o.loop !== 'boolean') throw error('loop 必须是布尔值');
       next.loop = o.loop;
     }
+    if (o.offsetRange !== undefined) {
+      const value = Number(o.offsetRange);
+      if (!Number.isFinite(value) || value < 0 || value > 500) throw error('offsetRange 必须在 0-500 之间');
+      next.offsetRange = value;
+    }
     if (Object.keys(next).length === 0) throw error('没有可更新的参数');
     Object.assign(this.config, next);
     const s = this.session;
@@ -429,6 +487,7 @@ class AutoRun {
     if (next.jitter !== undefined) s.setJitter(next.jitter);
     if (next.stopEvery !== undefined || next.stopDuration !== undefined) s.setStops(this.config.stopEvery, this.config.stopDuration);
     if (next.loop !== undefined) s.setLoop(next.loop);
+    if (next.offsetRange !== undefined) s.setOffsetRange(next.offsetRange);
   }
 
   start(path) {
@@ -454,6 +513,7 @@ class AutoRun {
         stopEvery: this.config.stopEvery,
         stopDuration: this.config.stopDuration,
         loop: this.config.loop,
+        offsetRange: this.config.offsetRange,
       });
     } catch (e) {
       throw error('路线无效: ' + e.message, 409);
@@ -569,6 +629,7 @@ class AutoRun {
       stopped: s.stopRemaining > 0,
       stopRemaining: s.stopRemaining,
       loop: s.loop,
+      offset: { x: s.offsetX, y: s.offsetY },
       fluct: s.fluct,
       turnRate: s.turnRate,
       config: clone(this.config),
