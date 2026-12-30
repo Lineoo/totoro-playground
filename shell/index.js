@@ -26,8 +26,7 @@ API（JSON）:
   POST   /accelerometer            { x, y, z, timestamp? }
   POST   /gyroscope                { x, y, z, timestamp? }
   POST   /auto-push                { gps?, gpsInterval?, sensors?, sensorInterval?, jitter? }
-  POST   /autorun                  { action?: start|stop|reset, paceSec?, jitter?, deviation?, stopEvery?, stopDuration?, loop? }
-  POST   /autorun/entropy          { offsetX?, offsetY?, warpX?, warpY? }
+  POST   /autorun                  { action?: start|stop, paceSec?, jitter?, stopEvery?, stopDuration?, loop? }
   POST   /signals                  { gps?, sensors? }
   POST   /camera                   { base64 } 或 { path }
   DELETE /camera                   清空照片
@@ -182,7 +181,6 @@ function createServer(phone) {
       else if (method === 'POST' && pathname === '/gyroscope') result = phone.setSensor('gyroscope', body);
       else if (method === 'POST' && pathname === '/auto-push') result = phone.setAutoPush(body);
       else if (method === 'POST' && pathname === '/autorun') result = phone.setAutoRun(body);
-      else if (method === 'POST' && pathname === '/autorun/entropy') result = phone.setAutoRunEntropy(body);
       else if (method === 'POST' && pathname === '/signals') result = phone.setSignals(body);
       else if (method === 'POST' && pathname === '/camera') result = phone.setCamera(body);
       else if (method === 'DELETE' && pathname === '/camera') result = phone.clearCamera();

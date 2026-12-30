@@ -363,26 +363,17 @@ class Phone {
   setAutoRun(input) {
     const o = input || {};
     const action = o.action;
-    if (action !== undefined && !['start', 'stop', 'reset'].includes(action)) throw error('action 只能是 start、stop、reset');
+    if (action !== undefined && !['start', 'stop'].includes(action)) throw error('action 只能是 start、stop');
     if (action === 'stop') {
       this.autorun.stop('已停止自动跟随');
       return this.snapshot();
     }
-    if (action === 'reset') {
-      this.autorun.reset();
-      return this.snapshot();
-    }
-    const configKeys = ['paceSec', 'jitter', 'deviation', 'stopEvery', 'stopDuration', 'loop'];
+    const configKeys = ['paceSec', 'jitter', 'stopEvery', 'stopDuration', 'loop'];
     const hasConfig = configKeys.some((key) => o[key] !== undefined);
     if (!hasConfig && action !== 'start') throw error('没有可更新的参数');
     if (hasConfig) this.autorun.configure(o);
     if (action === 'start') this.autorun.start();
     return this.snapshot();
-  }
-
-  setAutoRunEntropy(input) {
-    this.autorun.setEntropy(input);
-    return { ok: true, preview: this.autorun.previewPath() };
   }
 
   setCamera(input) {

@@ -2,12 +2,8 @@ const scenario = require('./scenario');
 const { clone } = require('./wx');
 
 const EARTH_RADIUS = 6378137;
-const OFFSET_RATE = 2;
-const WARP_RATE = 0.03;
-const OFFSET_LIMIT = 500;
-const WARP_LIMIT = 0.5;
 const STOP_TICK = 50;
-const DEFAULTS = { paceSec: 330, jitter: 0.06, deviation: 8, stopEvery: 180, stopDuration: 15, loop: true };
+const DEFAULTS = { paceSec: 330, jitter: 0.06, stopEvery: 180, stopDuration: 15, loop: true };
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -114,7 +110,6 @@ class Session {
     this.route = o.route instanceof Route ? o.route : new Route(o.points || o.route);
     this.paceSec = clamp(Number(o.paceSec) || 330, 120, 1200);
     this.jitter = clamp(Number(o.jitter) || 0, 0, 0.25);
-    this.deviation = clamp(Number(o.deviation) || 0, 0, 100);
     this.stopEvery = clamp(Number(o.stopEvery) || 0, 0, 3600);
     this.stopDuration = clamp(Number(o.stopDuration) || 15, 1, 300);
     this.loop = o.loop !== false;
@@ -133,14 +128,6 @@ class Session {
     this.amp = 0;
     this.speed = 0;
     this.heading = 0;
-    this.offset = 0;
-    this.offsetX = 0;
-    this.offsetY = 0;
-    this.warpX = 0;
-    this.warpY = 0;
-    this.wobbleX = 0;
-    this.wobbleY = 0;
-    this.entropy = { offsetX: 0, offsetY: 0, warpX: 0, warpY: 0 };
     this.stopRemaining = 0;
     this.stopAt = this.stopEvery > 0 ? this.drawStopDelay() : Infinity;
 
@@ -173,13 +160,6 @@ class Session {
     this.fluct = clamp(this.fluct, -limit, limit);
   }
 
-  setDeviation(meters) {
-    this.deviation = clamp(Number(meters) || 0, 0, 100);
-    const limit = this.deviation * 1.5;
-    this.wobbleX = clamp(this.wobbleX, -limit, limit);
-    this.wobbleY = clamp(this.wobbleY, -limit, limit);
-  }
-
   setStops(every, duration) {
     const interval = clamp(Number(every) || 0, 0, 3600);
     const length = clamp(Number(duration) || 15, 1, 300);
@@ -191,32 +171,6 @@ class Session {
     } else if (!Number.isFinite(this.stopAt)) {
       this.stopAt = this.elapsed + this.drawStopDelay();
     }
-  }
-
-  setEntropy(values) {
-    const e = values || {};
-    this.entropy = {
-      offsetX: clamp(Number(e.offsetX) || 0, -1, 1),
-      offsetY: clamp(Number(e.offsetY) || 0, -1, 1),
-      warpX: clamp(Number(e.warpX) || 0, -1, 1),
-      warpY: clamp(Number(e.warpY) || 0, -1, 1),
-    };
-  }
-
-  resetEntropy() {
-    this.offsetX = 0;
-    this.offsetY = 0;
-    this.warpX = 0;
-    this.warpY = 0;
-    this.wobbleX = 0;
-    this.wobbleY = 0;
-    this.entropy = { offsetX: 0, offsetY: 0, warpX: 0, warpY: 0 };
-    if (this.mode === 'follow') {
-      const point = this.route.pointAt(this.routeS);
-      this.latitude = point[0];
-      this.longitude = point[1];
-    }
-    this.offset = 0;
   }
 
   drawStopDelay() {
@@ -260,14 +214,6 @@ class Session {
     return bearing(a[0], a[1], b[0], b[1]);
   }
 
-  applyOffset(routeLat, routeLng) {
-    const totalX = this.offsetX + this.wobbleX;
-    const totalY = this.offsetY + this.wobbleY;
-    this.latitude = routeLat + totalY / 111320;
-    this.longitude = routeLng + totalX / (111320 * Math.cos(rad(routeLat)));
-    this.offset = Math.hypot(totalX, totalY);
-  }
-
   previewPath(ahead, step) {
     const limit = clamp(Number(ahead) || 120, 0, 1000);
     const ds = clamp(Number(step) || 4, 1, 50);
@@ -277,10 +223,6 @@ class Session {
     if (joining) out.push([this.join.latitude, this.join.longitude]);
     let s = joining ? this.join.s : this.routeS;
     let direction = this.direction;
-    let ox = joining ? 0 : this.offsetX + this.wobbleX;
-    let oy = joining ? 0 : this.offsetY + this.wobbleY;
-    const wx = joining ? 0 : this.warpX;
-    const wy = joining ? 0 : this.warpY;
     let remaining = limit;
     for (let guard = 0; remaining > 0 && guard < 1000; guard++) {
       const len = Math.min(ds, remaining);
@@ -307,13 +249,7 @@ class Session {
         if (actual <= 1e-6) break;
         s += direction * actual;
       }
-      ox = clamp(ox + wx * actual, -OFFSET_LIMIT, OFFSET_LIMIT);
-      oy = clamp(oy + wy * actual, -OFFSET_LIMIT, OFFSET_LIMIT);
-      const point = route.pointAt(s);
-      out.push([
-        point[0] + oy / 111320,
-        point[1] + ox / (111320 * Math.cos(rad(point[0]))),
-      ]);
+      out.push(route.pointAt(s));
       remaining -= actual;
       if (actual < len - 1e-6) break;
     }
@@ -369,14 +305,7 @@ class Session {
           this.routeS = this.join.s;
           this.mode = 'follow';
           this.join = null;
-          this.offsetX = 0;
-          this.offsetY = 0;
-          this.warpX = 0;
-          this.warpY = 0;
-          this.wobbleX = 0;
-          this.wobbleY = 0;
         }
-        this.offset = Math.max(0, remaining - moved);
         this.traveled += moved;
       } else {
         const route = this.route;
@@ -405,33 +334,9 @@ class Session {
           if (moved < speed * dt - 1e-6 || limit <= 1e-6) finished = true;
         }
 
-        const e = this.entropy;
-        this.offsetX = clamp(this.offsetX + e.offsetX * OFFSET_RATE * dt, -OFFSET_LIMIT, OFFSET_LIMIT);
-        this.offsetY = clamp(this.offsetY + e.offsetY * OFFSET_RATE * dt, -OFFSET_LIMIT, OFFSET_LIMIT);
-        this.warpX = clamp(this.warpX + e.warpX * WARP_RATE * dt, -WARP_LIMIT, WARP_LIMIT);
-        this.warpY = clamp(this.warpY + e.warpY * WARP_RATE * dt, -WARP_LIMIT, WARP_LIMIT);
-        if (this.deviation > 0) {
-          const tau = 90;
-          const sigma = this.deviation * 0.5;
-          this.wobbleX += (-this.wobbleX / tau) * dt + sigma * Math.sqrt((2 * dt) / tau) * gauss();
-          this.wobbleY += (-this.wobbleY / tau) * dt + sigma * Math.sqrt((2 * dt) / tau) * gauss();
-          const limit = this.deviation * 1.5;
-          this.wobbleX = clamp(this.wobbleX, -limit, limit);
-          this.wobbleY = clamp(this.wobbleY, -limit, limit);
-        } else {
-          const k = Math.min(1, dt / 15);
-          this.wobbleX -= this.wobbleX * k;
-          this.wobbleY -= this.wobbleY * k;
-          if (Math.abs(this.wobbleX) < 0.01) this.wobbleX = 0;
-          if (Math.abs(this.wobbleY) < 0.01) this.wobbleY = 0;
-        }
-        if (moved > 0) {
-          this.offsetX = clamp(this.offsetX + this.warpX * moved, -OFFSET_LIMIT, OFFSET_LIMIT);
-          this.offsetY = clamp(this.offsetY + this.warpY * moved, -OFFSET_LIMIT, OFFSET_LIMIT);
-        }
-
         const point = route.pointAt(this.routeS);
-        this.applyOffset(point[0], point[1]);
+        this.latitude = point[0];
+        this.longitude = point[1];
         this.traveled += moved;
       }
     }
@@ -452,7 +357,6 @@ class Session {
       speed: this.speed,
       routeS: this.routeS,
       routeLength: this.route.length,
-      offset: this.offset,
       mode: this.mode,
       stopped,
       stopRemaining: this.stopRemaining,
@@ -510,7 +414,6 @@ class AutoRun {
     this.path = [];
     this.routeName = '';
     this.message = '';
-    this.entropy = { offsetX: 0, offsetY: 0, warpX: 0, warpY: 0, at: 0 };
   }
 
   get running() {
@@ -529,11 +432,6 @@ class AutoRun {
       const value = Number(o.jitter);
       if (!Number.isFinite(value) || value < 0 || value > 0.25) throw error('jitter 必须在 0-0.25 之间');
       next.jitter = value;
-    }
-    if (o.deviation !== undefined) {
-      const value = Number(o.deviation);
-      if (!Number.isFinite(value) || value < 0 || value > 100) throw error('deviation 必须在 0-100 之间');
-      next.deviation = value;
     }
     if (o.stopEvery !== undefined) {
       const value = Number(o.stopEvery);
@@ -555,7 +453,6 @@ class AutoRun {
     if (!s) return;
     if (next.paceSec !== undefined) s.setPace(next.paceSec);
     if (next.jitter !== undefined) s.setJitter(next.jitter);
-    if (next.deviation !== undefined) s.setDeviation(next.deviation);
     if (next.stopEvery !== undefined || next.stopDuration !== undefined) s.setStops(this.config.stopEvery, this.config.stopDuration);
     if (next.loop !== undefined) s.setLoop(next.loop);
   }
@@ -584,7 +481,6 @@ class AutoRun {
         longitude: location.longitude,
         paceSec: this.config.paceSec,
         jitter: this.config.jitter,
-        deviation: this.config.deviation,
         stopEvery: this.config.stopEvery,
         stopDuration: this.config.stopDuration,
         loop: this.config.loop,
@@ -601,8 +497,6 @@ class AutoRun {
     this.gpsAt = now;
     this.sensorAt = now;
     this.pathAt = now;
-    this.entropy = { offsetX: 0, offsetY: 0, warpX: 0, warpY: 0, at: 0 };
-    session.setEntropy(this.entropy);
     this.timer = setInterval(() => this.tick(), STOP_TICK);
     if (this.timer.unref) this.timer.unref();
   }
@@ -611,37 +505,7 @@ class AutoRun {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.session = null;
-    this.entropy = { offsetX: 0, offsetY: 0, warpX: 0, warpY: 0, at: 0 };
     if (message !== undefined) this.message = message;
-  }
-
-  reset() {
-    this.entropy = { offsetX: 0, offsetY: 0, warpX: 0, warpY: 0, at: 0 };
-    if (this.session) {
-      this.session.resetEntropy();
-      this.path = [[this.session.latitude, this.session.longitude]];
-      this.pathAt = Date.now();
-    } else {
-      this.path = [];
-    }
-  }
-
-  setEntropy(input) {
-    const o = input || {};
-    const pick = (key) => {
-      if (o[key] === undefined) return 0;
-      const value = Number(o[key]);
-      if (!Number.isFinite(value)) throw error(key + ' 必须是数字');
-      return clamp(value, -1, 1);
-    };
-    this.entropy = {
-      offsetX: pick('offsetX'),
-      offsetY: pick('offsetY'),
-      warpX: pick('warpX'),
-      warpY: pick('warpY'),
-      at: Date.now(),
-    };
-    if (this.session) this.session.setEntropy(this.entropy);
   }
 
   previewPath() {
@@ -664,10 +528,6 @@ class AutoRun {
     if (!phone.running || !page || page._runHasFinished || page._isStoppingRun || (d.motion_status !== 1 && d.motion_status !== 2)) {
       this.stop('跑步已结束');
       return;
-    }
-    if (this.entropy.at && now - this.entropy.at > 1500) {
-      this.entropy = { offsetX: 0, offsetY: 0, warpX: 0, warpY: 0, at: 0 };
-      s.setEntropy(this.entropy);
     }
     const sample = s.step(dt);
     if (sample.finished) {
@@ -718,7 +578,6 @@ class AutoRun {
       config: clone(this.config),
       path: clone(this.path),
       preview: s ? s.previewPath() : [],
-      entropy: { offsetX: this.entropy.offsetX, offsetY: this.entropy.offsetY, warpX: this.entropy.warpX, warpY: this.entropy.warpY },
     };
     if (!s) return out;
     Object.assign(out, {
@@ -731,14 +590,12 @@ class AutoRun {
       elapsed: s.elapsed,
       routeS: s.routeS,
       routeLength: s.route.length,
-      offset: s.offset,
       mode: s.mode,
       stopped: s.stopRemaining > 0,
       stopRemaining: s.stopRemaining,
       loop: s.loop,
       fluct: s.fluct,
       turnRate: s.turnRate,
-      deviation: s.deviation,
       config: clone(this.config),
     });
     return out;

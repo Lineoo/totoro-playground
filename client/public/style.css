@@ -453,11 +453,6 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
 .auto-state { margin: 10px 0 8px; }
 .auto-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 8px; }
 .auto-hint { min-height: 36px; margin: 0 0 4px; }
-.entropy-sticks { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 12px; }
-.entropy-stick { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.entropy-label { font-size: 12px; font-weight: 600; }
-.stick-small { width: 96px; height: 96px; }
-.stick-small .joystick-knob { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
 
 .wide {
   width: 100%;

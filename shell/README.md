@@ -20,7 +20,7 @@ shell/
   - loader.js         # 加载 app-service.js 和 app-wxss.js
   - runtime.js        # 小程序运行时：AppService + WebView
   - scenario.js       # 小程序状态注入
-  - autorun.js        # 自动跑状态注入：偏离、停顿、人工熵源、轨迹与后续路径预览
+  - autorun.js        # 自动跑状态注入：配速波动、停顿、轨迹与后续路径预览
   - phone.js          # 手机设备信息
   - wx.js             # wx API
 - index.js            # HTTP/CLI 入口

@@ -193,10 +193,7 @@
                   <input id="autoJitter" type="number" min="0" max="25" step="1" value="6">
                 </label>
               </div>
-              <div class="row3">
-                <label>偏离路线 ±m
-                  <input id="autoDeviation" type="number" min="0" max="100" step="1" value="8">
-                </label>
+              <div class="row2">
                 <label>突然停顿平均间隔 s
                   <input id="autoStopEvery" type="number" min="0" max="3600" step="10" value="180">
                 </label>
@@ -204,7 +201,7 @@
                   <input id="autoStopDuration" type="number" min="1" max="300" step="1" value="15">
                 </label>
               </div>
-              <p class="hint">偏离路线为横向随机摆动幅度；停顿平均间隔设为 0 可关闭，实际停顿时长在设定值的一半到一倍半之间随机。</p>
+              <p class="hint">停顿平均间隔设为 0 可关闭，实际停顿时长在设定值的一半到一倍半之间随机。</p>
               <label class="check"><input id="autoLoop" type="checkbox" checked> 到路线终点后循环跟随</label>
               <div id="autoState" class="badges auto-state"></div>
               <div class="run-metrics auto-metrics">
@@ -212,32 +209,12 @@
                 <div class="metric"><span class="metric-label">自动平均配速</span><span id="autoPaceAvg" class="metric-value">--</span></div>
                 <div class="metric"><span class="metric-label">自动里程</span><span id="autoDistance" class="metric-value">--</span></div>
                 <div class="metric"><span class="metric-label">路线进度</span><span id="autoProgress" class="metric-value">--</span></div>
-                <div class="metric"><span class="metric-label">距路线</span><span id="autoOffset" class="metric-value">--</span></div>
                 <div class="metric"><span class="metric-label">传感器</span><span id="autoSensors" class="metric-value">--</span></div>
               </div>
               <p id="autoHint" class="hint auto-hint">自动跑由 shell 执行，关闭页面后仍会继续。开始跑步后可沿当前路线自动跟随。</p>
-              <div class="entropy-sticks">
-                <div class="entropy-stick">
-                  <span class="entropy-label">全局偏移</span>
-                  <div id="autoOffsetStick" class="joystick stick-small" title="推动累积全局偏移，松手保持">
-                    <div class="joystick-axis"></div>
-                    <div id="autoOffsetKnob" class="joystick-knob"></div>
-                  </div>
-                  <span class="hint">推动累积，松手保持</span>
-                </div>
-                <div class="entropy-stick">
-                  <span class="entropy-label">路径扭曲</span>
-                  <div id="autoWarpStick" class="joystick stick-small" title="推动让后续路径持续弯曲，松手保持弯曲">
-                    <div class="joystick-axis"></div>
-                    <div id="autoWarpKnob" class="joystick-knob"></div>
-                  </div>
-                  <span class="hint">推动持续弯曲后续路径</span>
-                </div>
-              </div>
               <div class="buttons">
                 <button id="autoStartBtn" type="button">开始自动跟随</button>
                 <button id="autoStopBtn" type="button" class="ghost">停止自动</button>
-                <button id="autoResetBtn" type="button" class="ghost">偏移归零</button>
               </div>
             </div>
             <div id="runAdvanced" hidden>

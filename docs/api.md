@@ -4,7 +4,7 @@
 
 shell 默认监听 `http://127.0.0.1:18081`。
 
-- 成功：`200`；`/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 返回最新 `/view` 快照，`/autorun/entropy` 返回 `{ ok, preview }`，其余写操作返回最新手机状态（同 `GET /state`）
+- 成功：`200`；`/event`、`/modal`、`/tabbar`、`/back`、`/pull-refresh` 返回最新 `/view` 快照，其余写操作返回最新手机状态（同 `GET /state`）
 - 失败：`{ "error": "..." }`，状态码 `400` 参数或状态错误、`404` 没有该接口、`409` 已经在跑步、`502` 上游请求失败
 
 ### GET `/state`
@@ -36,15 +36,13 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `running` | boolean | 自动跑是否运行 |
 | `message` | string | 停止原因或提示 |
 | `routeName` | string | 当前跟随的路线名 |
-| `config` | object | `{ paceSec, jitter, deviation, stopEvery, stopDuration, loop }` |
+| `config` | object | `{ paceSec, jitter, stopEvery, stopDuration, loop }` |
 | `path` | array | 自动跑实际经过的轨迹 `[[latitude, longitude], ...]`，约每秒记录一点，关闭 GPS 时仍记录 |
-| `preview` | array | 按当前偏移和路径扭曲推算出的后续跟随路径，用于地图预览 |
-| `entropy` | object | 最近一次摇杆输入 `{ offsetX, offsetY, warpX, warpY }`，范围 -1 到 1 |
+| `preview` | array | 按当前路线推算出的后续跟随路径，用于地图预览 |
 | `latitude`、`longitude` | number | 当前生成的位置 |
 | `speed`、`currentPace`、`averagePace` | number \| null | 当前速度与配速，单位 m/s、秒/公里 |
 | `traveled`、`elapsed` | number | 里程（米）与耗时（秒） |
 | `routeS`、`routeLength` | number | 路线进度与路线长度 |
-| `offset` | number | 当前距路线距离，单位米 |
 | `mode` | string | `follow` 沿路线或 `join` 正在回到路线 |
 | `stopped`、`stopRemaining` | boolean、number | 是否处于突发停顿及剩余秒数 |
 | `loop` | boolean | 到终点后是否循环 |
@@ -327,26 +325,14 @@ token 失效或学校后端不对会在这里报错。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `action` | string | 否 | `start` 开始、`stop` 停止、`reset` 把累积偏移和路径扭曲归零 |
+| `action` | string | 否 | `start` 开始、`stop` 停止 |
 | `paceSec` | number | 否 | 目标配速，秒/公里，120-1200 |
 | `jitter` | number | 否 | 配速随机波动比例，0-0.25 |
-| `deviation` | number | 否 | 自动缓慢偏移幅度，米，0-100 |
 | `stopEvery` | number | 否 | 突发停顿平均间隔，秒，0 表示关闭 |
 | `stopDuration` | number | 否 | 停顿时长基准值，实际在 0.5-1.5 倍之间随机 |
 | `loop` | boolean | 否 | 到终点后循环跟随 |
 
 启动需要已经处于跑步状态并加载了路线。只传配置字段时更新配置，运行中立即生效并保留到下一次启动。成功返回最新手机状态。
-
-### POST `/autorun/entropy`
-
-注入两个人工熵源摇杆的推动量，范围 -1 到 1。
-
-| 字段 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `offsetX`、`offsetY` | number | 否 | 全局偏移推动量，松手后通过再次提交 0 停止，累计偏移保留 |
-| `warpX`、`warpY` | number | 否 | 路径扭曲推动量，持续改变后续路径的弯曲方向，累计弯曲保留 |
-
-输入约 1.5 秒没有更新会自动归零。返回 `{ "ok": true, "preview": [[latitude, longitude], ...] }`，`preview` 是更新后的后续路径。
 
 ### POST `/signals`
 

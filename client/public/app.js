@@ -33,10 +33,6 @@ let runPaused = false;
 let runStopping = false;
 let shellState = null;
 let autoConfigTimer = null;
-const entropySticks = {
-  offset: { x: 0, y: 0, active: false, timer: null, el: null, knob: null },
-  warp: { x: 0, y: 0, active: false, timer: null, el: null, knob: null },
-};
 let webConnected = true;
 let shellConnected = false;
 let loggedIn = false;
@@ -989,7 +985,6 @@ function updateControls() {
   if (!inRun && joy.active) stopJoystick();
   else if (autoOn && joy.active) stopJoystick();
   else if (!joy.active) updateJoystickInfo();
-  if (!autoOn) releaseEntropySticks();
   $('browserLocateBtn').disabled = !shellConnected || locked;
   $('locationHint').textContent = locked
     ? '跑步模式下不能修改位置。'
@@ -1444,12 +1439,6 @@ function readAutoJitter() {
   return Math.max(0, Math.min(25, value)) / 100;
 }
 
-function readAutoDeviation() {
-  const value = Number($('autoDeviation').value);
-  if (!Number.isFinite(value)) return null;
-  return Math.max(0, Math.min(100, value));
-}
-
 function readAutoStops() {
   const every = Number($('autoStopEvery').value);
   const duration = Number($('autoStopDuration').value);
@@ -1482,14 +1471,11 @@ function readAutoConfig() {
   if (paceSec === null) throw new Error('配速需在 2\'00" 到 20\'00" 之间');
   const jitter = readAutoJitter();
   if (jitter === null) throw new Error('配速波动必须是数字');
-  const deviation = readAutoDeviation();
-  if (deviation === null) throw new Error('偏离幅度必须是数字');
   const stops = readAutoStops();
   if (!stops) throw new Error('停顿参数必须是数字');
   return {
     paceSec,
     jitter,
-    deviation,
     stopEvery: stops.every,
     stopDuration: stops.duration,
     loop: $('autoLoop').checked,
@@ -1498,7 +1484,7 @@ function readAutoConfig() {
 
 function isEditingAutoConfig() {
   const active = document.activeElement && document.activeElement.id;
-  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoDeviation', 'autoStopEvery', 'autoStopDuration'].includes(active);
+  return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration'].includes(active);
 }
 
 function syncAutoConfig() {
@@ -1509,7 +1495,6 @@ function syncAutoConfig() {
   $('autoPaceMin').value = Math.floor(total / 60);
   $('autoPaceSec').value = total % 60;
   $('autoJitter').value = Math.round((Number(c.jitter) || 0) * 100);
-  $('autoDeviation').value = c.deviation ?? 0;
   $('autoStopEvery').value = c.stopEvery ?? 0;
   $('autoStopDuration').value = c.stopDuration ?? 15;
   $('autoLoop').checked = c.loop !== false;
@@ -1551,83 +1536,6 @@ async function stopAuto(message) {
   notice(message || '自动跟随已停止', 'ok');
 }
 
-function releaseEntropyStick(stick, send) {
-  if (!stick.active && !stick.x && !stick.y) return;
-  stick.active = false;
-  if (stick.timer) { clearInterval(stick.timer); stick.timer = null; }
-  stick.x = 0;
-  stick.y = 0;
-  if (stick.el) stick.el.classList.remove('dragging');
-  if (stick.knob) stick.knob.style.transform = 'translate(0px, 0px)';
-  if (send) sendEntropy();
-}
-
-function releaseEntropySticks() {
-  releaseEntropyStick(entropySticks.offset, false);
-  releaseEntropyStick(entropySticks.warp, false);
-}
-
-function entropyPayload() {
-  return {
-    offsetX: entropySticks.offset.x,
-    offsetY: -entropySticks.offset.y,
-    warpX: entropySticks.warp.x,
-    warpY: -entropySticks.warp.y,
-  };
-}
-
-function sendEntropy() {
-  if (!shellConnected || !autorunRunning()) return;
-  api('/api/shell/autorun/entropy', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(entropyPayload()),
-  }).then((result) => {
-    if (!result || !Array.isArray(result.preview) || !shellState || !shellState.autorun) return;
-    shellState.autorun.preview = result.preview;
-    renderAutoTrail(shellState.autorun);
-  }).catch(() => {});
-}
-
-function bindEntropyStick(key) {
-  const stick = entropySticks[key];
-  const el = stick.el;
-  if (!el) return;
-  const setFromEvent = (event) => {
-    const rect = el.getBoundingClientRect();
-    const max = rect.width / 2 - 18;
-    let x = (event.clientX - (rect.left + rect.width / 2)) / max;
-    let y = (event.clientY - (rect.top + rect.height / 2)) / max;
-    const r = Math.hypot(x, y);
-    if (r > 1) { x /= r; y /= r; }
-    stick.x = x;
-    stick.y = y;
-    if (stick.knob) stick.knob.style.transform = `translate(${x * max}px, ${y * max}px)`;
-  };
-  const end = () => releaseEntropyStick(stick, true);
-  el.addEventListener('pointerdown', (event) => {
-    if (event.button !== undefined && event.button !== 0) return;
-    if (!autorunRunning()) { notice('先开始自动跟随', 'err'); return; }
-    event.preventDefault();
-    stick.active = true;
-    el.classList.add('dragging');
-    try { el.setPointerCapture(event.pointerId); } catch (e) {}
-    setFromEvent(event);
-    sendEntropy();
-    stick.timer = setInterval(() => {
-      if (!autorunRunning()) { releaseEntropyStick(stick, false); return; }
-      sendEntropy();
-    }, 200);
-  });
-  el.addEventListener('pointermove', (event) => {
-    if (!stick.active) return;
-    setFromEvent(event);
-  });
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
-  el.addEventListener('lostpointercapture', end);
-}
-
 function updateAutoUi() {
   syncAutoConfig();
   const stateEl = $('autoState');
@@ -1639,7 +1547,6 @@ function updateAutoUi() {
     badges.push(badge('自动跟随中', 'ok'));
     if (ar.mode === 'join') badges.push(badge('正在回到路线', 'warn'));
     if (ar.stopped) badges.push(badge('突然停顿', 'warn'));
-    else if (ar.mode === 'follow' && ar.offset > 3) badges.push(badge('偏离路线', 'warn'));
     badges.push(badge(ar.loop ? '循环' : '单程', 'info'));
   } else {
     badges.push(badge('未启动', 'muted'));
@@ -1651,12 +1558,7 @@ function updateAutoUi() {
   $('autoPaceAvg').textContent = s && s.averagePace ? formatPace(s.averagePace) : '--';
   $('autoDistance').textContent = s ? (s.traveled >= 1000 ? (s.traveled / 1000).toFixed(2) + ' km' : Math.round(s.traveled) + ' m') : '--';
   $('autoProgress').textContent = s && s.routeLength > 0 ? Math.round((s.routeS / s.routeLength) * 100) + '%' : '--';
-  $('autoOffset').textContent = s ? (s.offset > 0 ? s.offset.toFixed(1) + ' m' : '0 m') : '--';
   $('autoSensors').textContent = s ? (shellState && shellState.signals && !shellState.signals.sensors ? '已关闭' : '模拟中') : '--';
-  for (const key of ['offset', 'warp']) {
-    const el = entropySticks[key].el;
-    if (el) el.classList.toggle('disabled', !s);
-  }
   if (s) {
     const stop = s.stopped ? `，停顿中 ${s.stopRemaining.toFixed(1)} s` : '';
     $('autoHint').textContent = `路线 ${ar.routeName || '--'} / ${Math.round(s.routeLength)} m，目标配速 ${formatPace(ar.config && ar.config.paceSec)}${stop}。`;
@@ -1894,17 +1796,8 @@ $('autoStartBtn').addEventListener('click', async () => {
 $('autoStopBtn').addEventListener('click', async () => {
   try { await stopAuto('已停止自动跟随'); } catch (e) { notice(e.message, 'err'); }
 });
-$('autoResetBtn').addEventListener('click', async () => {
-  try { await postAuto({ action: 'reset' }); notice('偏移已归零', 'ok'); } catch (e) { notice(e.message, 'err'); }
-});
-for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoDeviation', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
+for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration']) $(id).addEventListener('input', applyAutoSettings);
 $('autoLoop').addEventListener('change', applyAutoSettings);
-for (const key of ['offset', 'warp']) {
-  const stick = entropySticks[key];
-  stick.el = $(key === 'offset' ? 'autoOffsetStick' : 'autoWarpStick');
-  stick.knob = $(key === 'offset' ? 'autoOffsetKnob' : 'autoWarpKnob');
-  bindEntropyStick(key);
-}
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
