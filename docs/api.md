@@ -69,6 +69,7 @@ shell 默认监听 `http://127.0.0.1:18081`。
 | `routeReady` | boolean | 路线是否就绪 |
 | `routeCount` | number | 路线数量 |
 | `task` | string \| null | 任务名 |
+| `mileage` | number \| string \| undefined | 任务要求里程 |
 | `finished` | boolean | 是否已结束 |
 | `stopping` | boolean | 是否正在结束或提交 |
 

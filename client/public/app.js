@@ -33,6 +33,7 @@ let lastBackendState = '';
 let lastServices = '';
 let config = {};
 let loading = false;
+let loadQueued = false;
 const openKeys = new Set();
 let grabBusy = false;
 let tab = 'home';
@@ -96,7 +97,6 @@ const sensorHistory = { accelerometer: [], gyroscope: [] };
 let lastSensorSampleAt = 0;
 let savedPhone = null;
 let savedPhoneHtml = '';
-let deviceFormDirty = false;
 let startBusy = false;
 let uaDefaults = null;
 
@@ -327,6 +327,13 @@ function normalizeLocation(value) {
   return out;
 }
 
+function normalizeSensorPush(value) {
+  if (!value || typeof value !== 'object') return null;
+  const channels = ['gps', 'accelerometer', 'gyroscope'];
+  if (!channels.every((key) => value[key] && typeof value[key] === 'object' && value[key].clock && typeof value[key].clock === 'object')) return null;
+  return JSON.parse(JSON.stringify(value));
+}
+
 function readSavedPhone() {
   let raw = '';
   try { raw = localStorage.getItem(PHONE_KEY) || ''; } catch (e) { return null; }
@@ -336,21 +343,24 @@ function readSavedPhone() {
   if (!data || data.v !== 1) return null;
   const device = normalizeDevice(data.device);
   const location = normalizeLocation(data.location);
-  if (!Object.keys(device).length && !location) return null;
+  const sensorPush = normalizeSensorPush(data.sensorPush);
+  if (!Object.keys(device).length && !location && !sensorPush) return null;
   const savedAt = Number(data.savedAt);
-  return { v: 1, savedAt: Number.isFinite(savedAt) && savedAt > 0 ? savedAt : 0, device, location };
+  return { v: 1, savedAt: Number.isFinite(savedAt) && savedAt > 0 ? savedAt : 0, device, location, sensorPush };
 }
 
 function savePhonePart(kind, value) {
-  const current = savedPhone || { device: {}, location: null };
+  const current = savedPhone || { device: {}, location: null, sensorPush: null };
   const next = {
     v: 1,
     savedAt: Date.now(),
     device: kind === 'device' ? normalizeDevice(value) : (current.device || {}),
     location: kind === 'location' ? normalizeLocation(value) : (current.location || null),
+    sensorPush: kind === 'sensorPush' ? normalizeSensorPush(value) : (current.sensorPush || null),
   };
   if (kind === 'device' && !Object.keys(next.device).length) return;
   if (kind === 'location' && !next.location) return;
+  if (kind === 'sensorPush' && !next.sensorPush) return;
   try {
     localStorage.setItem(PHONE_KEY, JSON.stringify(next));
   } catch (e) {
@@ -382,6 +392,20 @@ function renderSavedPhone() {
       ? LOCATION_KEYS.map((key) => key + '=' + savedPhone.location[key]).join(' ')
       : '';
     const savedAt = savedPhone.savedAt ? `<span class="muted saved-at">保存于 ${esc(fmtTime(savedPhone.savedAt))}</span>` : '';
+    const push = savedPhone.sensorPush;
+    const pushRow = (label, channel, extra) => {
+      if (!channel) return `<dt>${label}</dt><dd><code>未保存</code></dd>`;
+      if (!channel.enabled) return `<dt>${label}</dt><dd><code>已关闭</code></dd>`;
+      const clock = channel.clock || {};
+      return `<dt>${label}</dt><dd><code>时钟 ${esc(clock.mean)}±${esc(clock.noise)} ms${extra}</code></dd>`;
+    };
+    const pushHtml = !push
+      ? '<dt>传感器推送</dt><dd><code>未保存</code></dd>'
+      : !push.enabled
+        ? '<dt>传感器推送</dt><dd><code>已关闭</code></dd>'
+        : pushRow('GPS 推送', push.gps, ` / 位置噪声 ${esc(push.gps.positionNoise)} m / 精度噪声 ${esc(push.gps.accuracyNoise)} m`) +
+          pushRow('加速度计', push.accelerometer, ` / 噪声 ${esc(push.accelerometer.noise)}`) +
+          pushRow('陀螺仪', push.gyroscope, ` / 噪声 ${esc(push.gyroscope.noise)}`);
     html = `<div class="saved-head">
         <strong>浏览器中保存的手机状态</strong>
         <button class="ghost mini" type="button" data-clear-phone>清除</button>
@@ -390,6 +414,7 @@ function renderSavedPhone() {
       <dl class="kv">
         <dt>设备特征</dt><dd><code>${esc(ua)}</code></dd>
         <dt>GPS 定位</dt><dd><code>${esc(location || '未保存')}</code></dd>
+        ${pushHtml}
       </dl>`;
   }
   const guide = $('uaGuide');
@@ -584,10 +609,80 @@ function stateSignature(state) {
   return JSON.stringify(rest);
 }
 
-function renderState(state) {
+function syncFormsFromState(state) {
+  const dev = state.device || {};
+  for (const [key] of UA_FIELDS) {
+    const el = $(deviceFieldId(key));
+    if (el && dev[key] !== undefined) el.value = dev[key];
+  }
+  updateDeviceUaPreview();
+  const loc = state.location || {};
+  for (const [key, id] of [
+    ['latitude', 'lat'],
+    ['longitude', 'lng'],
+    ['accuracy', 'accuracy'],
+    ['speed', 'speed'],
+    ['altitude', 'altitude'],
+  ]) {
+    const el = $(id);
+    if (el && loc[key] !== undefined) el.value = loc[key];
+  }
+  const acc = state.accelerometer || {};
+  for (const [key, id] of [['x', 'accX'], ['y', 'accY'], ['z', 'accZ']]) {
+    const el = $(id);
+    if (el && acc[key] !== undefined) el.value = acc[key];
+  }
+  const gyro = state.gyroscope || {};
+  for (const [key, id] of [['x', 'gyroX'], ['y', 'gyroY'], ['z', 'gyroZ']]) {
+    const el = $(id);
+    if (el && gyro[key] !== undefined) el.value = gyro[key];
+  }
+  const push = state.sensorPush || {};
+  const gps = push.gps || {};
+  const accPush = push.accelerometer || {};
+  const gyroPush = push.gyroscope || {};
+  const gpsClock = gps.clock || {};
+  const accClock = accPush.clock || {};
+  const gyroClock = gyroPush.clock || {};
+  for (const [value, id, prop] of [
+    [push.enabled, 'sensorPushEnabled', 'checked'],
+    [gps.enabled, 'sensorPushGpsEnabled', 'checked'],
+    [gpsClock.mean, 'sensorPushGpsClockMean', 'value'],
+    [gpsClock.noise, 'sensorPushGpsClockNoise', 'value'],
+    [gps.positionNoise, 'sensorPushGpsPositionNoise', 'value'],
+    [gps.accuracyNoise, 'sensorPushGpsAccuracyNoise', 'value'],
+    [accPush.enabled, 'sensorPushAccEnabled', 'checked'],
+    [accClock.mean, 'sensorPushAccClockMean', 'value'],
+    [accClock.noise, 'sensorPushAccClockNoise', 'value'],
+    [accPush.noise, 'sensorPushAccNoise', 'value'],
+    [gyroPush.enabled, 'sensorPushGyroEnabled', 'checked'],
+    [gyroClock.mean, 'sensorPushGyroClockMean', 'value'],
+    [gyroClock.noise, 'sensorPushGyroClockNoise', 'value'],
+    [gyroPush.noise, 'sensorPushGyroNoise', 'value'],
+  ]) {
+    if (value === undefined) continue;
+    const el = $(id);
+    if (!el) continue;
+    if (prop === 'checked') el.checked = !!value;
+    else el.value = value;
+  }
+  const muteGps = $('muteGps');
+  if (muteGps && gps.enabled !== undefined) muteGps.checked = !gps.enabled;
+  const muteSensors = $('muteSensors');
+  if (muteSensors && (accPush.enabled !== undefined || gyroPush.enabled !== undefined)) {
+    muteSensors.checked = !(accPush.enabled || gyroPush.enabled);
+  }
+  syncAutoConfig(true);
+}
+
+function renderState(state, applyForms) {
   if (state && state.instance !== undefined && state.revision !== undefined) {
     if (state.instance === stateInstance) {
-      if (state.revision <= stateRevision) return;
+      if (state.revision < stateRevision) return;
+      if (state.revision === stateRevision) {
+        if (applyForms) syncFormsFromState(state);
+        return;
+      }
     } else {
       stateInstance = state.instance;
       lastState = '';
@@ -612,54 +707,13 @@ function renderState(state) {
     $('loginState').innerHTML = loginStateHtml(state);
     const run = state.run || {};
     $('metricTime').textContent = run.time_data ?? '--';
+    $('metricDistance').textContent = `${run.distance_data ?? '--'}/${run.mileage ?? '--'}`;
     $('metricPace').textContent = run.speed_data ?? '--';
     $('metricFit').textContent = run.fitDegree ?? '--';
-    const dev = state.device || {};
-    if (!deviceFormDirty) {
-      for (const [key] of UA_FIELDS) {
-        const el = $(deviceFieldId(key));
-        if (el && document.activeElement !== el && dev[key] !== undefined) el.value = dev[key];
-      }
-      updateDeviceUaPreview();
-    }
-    const push = state.sensorPush || {};
-    const gps = push.gps || {};
-    const acc = push.accelerometer || {};
-    const gyro = push.gyroscope || {};
-    const gpsClock = gps.clock || {};
-    const accClock = acc.clock || {};
-    const gyroClock = gyro.clock || {};
-    for (const [value, id, prop] of [
-      [push.enabled, 'sensorPushEnabled', 'checked'],
-      [gps.enabled, 'sensorPushGpsEnabled', 'checked'],
-      [gpsClock.mean, 'sensorPushGpsClockMean', 'value'],
-      [gpsClock.noise, 'sensorPushGpsClockNoise', 'value'],
-      [gps.positionNoise, 'sensorPushGpsPositionNoise', 'value'],
-      [gps.accuracyNoise, 'sensorPushGpsAccuracyNoise', 'value'],
-      [acc.enabled, 'sensorPushAccEnabled', 'checked'],
-      [accClock.mean, 'sensorPushAccClockMean', 'value'],
-      [accClock.noise, 'sensorPushAccClockNoise', 'value'],
-      [acc.noise, 'sensorPushAccNoise', 'value'],
-      [gyro.enabled, 'sensorPushGyroEnabled', 'checked'],
-      [gyroClock.mean, 'sensorPushGyroClockMean', 'value'],
-      [gyroClock.noise, 'sensorPushGyroClockNoise', 'value'],
-      [gyro.noise, 'sensorPushGyroNoise', 'value'],
-    ]) {
-      if (value === undefined) continue;
-      const el = $(id);
-      if (!el || document.activeElement === el) continue;
-      if (prop === 'checked') el.checked = !!value;
-      else el.value = value;
-    }
-    const muteGps = $('muteGps');
-    if (muteGps && document.activeElement !== muteGps && gps.enabled !== undefined) muteGps.checked = !gps.enabled;
-    const muteSensors = $('muteSensors');
-    if (muteSensors && document.activeElement !== muteSensors && (acc.enabled !== undefined || gyro.enabled !== undefined)) {
-      muteSensors.checked = !(acc.enabled || gyro.enabled);
-    }
     setMapLocation(state.location || {});
     renderAutoTrail(state.autorun);
   }
+  if (applyForms) syncFormsFromState(state);
   sampleSensors(state);
   updateControls();
   updateAutoUi();
@@ -905,10 +959,10 @@ async function refreshServices() {
   }
 }
 
-async function refreshState() {
+async function refreshState(applyForms) {
   try {
     const state = await api('/api/shell/state');
-    renderState(state);
+    renderState(state, applyForms);
   } catch (e) {
     webConnected = !(e && e.web);
     shellConnected = false;
@@ -971,17 +1025,24 @@ async function refreshRequests() {
   }
 }
 
-async function load(force) {
-  if (loading) return;
+async function load(force, applyForms) {
+  if (loading) {
+    if (applyForms) loadQueued = true;
+    return;
+  }
   if (!force && (!($('autoRefresh').checked) || document.hidden)) return;
   loading = true;
   try {
-    await Promise.all([refreshState(), refreshEvents(), refreshNotifications(), refreshRequests(), refreshBackend(), refreshServices()]);
+    await Promise.all([refreshState(applyForms), refreshEvents(), refreshNotifications(), refreshRequests(), refreshBackend(), refreshServices()]);
   } catch (e) {
     if (e && e.web) webConnected = false;
     updateControls();
   } finally {
     loading = false;
+    if (loadQueued) {
+      loadQueued = false;
+      load(true, true);
+    }
   }
 }
 
@@ -1213,9 +1274,11 @@ function updateStartStep() {
 }
 
 async function applyStartupPhone() {
-  const fromForm = !savedPhone;
-  const device = fromForm ? readUaForm() : (savedPhone.device || {});
-  const location = fromForm ? null : savedPhone.location;
+  const savedDevice = savedPhone && savedPhone.device ? savedPhone.device : {};
+  const fromForm = !Object.keys(savedDevice).length;
+  const device = fromForm ? readUaForm() : savedDevice;
+  const location = savedPhone ? savedPhone.location : null;
+  const sensorPush = savedPhone ? savedPhone.sensorPush : null;
   const restored = [];
   if (Object.keys(device).length) {
     const result = await api('/api/shell/device', {
@@ -1236,6 +1299,15 @@ async function applyStartupPhone() {
     renderState(result);
     restored.push('定位');
   }
+  if (sensorPush) {
+    const result = await api('/api/shell/sensor-push', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(sensorPush),
+    });
+    renderState(result);
+    restored.push('传感器推送');
+  }
   return { fromForm, restored };
 }
 
@@ -1254,7 +1326,7 @@ async function startShell() {
     } catch (e) {
       throw new Error('Shell 已启动，但注入失败：' + e.message);
     }
-    await load(true);
+    await load(true, true);
     if (outcome.restored.length) {
       notice(outcome.fromForm ? '已保存并注入 UA 配置' : '已恢复' + outcome.restored.join('和'), 'ok');
     } else {
@@ -2092,9 +2164,10 @@ function isEditingAutoConfig() {
   return ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoOffsetRange'].includes(active);
 }
 
-function syncAutoConfig() {
+function syncAutoConfig(force) {
   const ar = autorunState();
-  if (!ar || !ar.config || isEditingAutoConfig() || autoConfigPending) return;
+  if (!ar || !ar.config) return;
+  if (!force && (isEditingAutoConfig() || autoConfigPending)) return;
   const c = ar.config;
   const total = Math.round(Number(c.paceSec) || 0);
   $('autoPaceMin').value = Math.floor(total / 60);
@@ -2160,7 +2233,6 @@ async function stopAuto(message) {
 }
 
 function updateAutoUi() {
-  syncAutoConfig();
   const stateEl = $('autoState');
   if (!stateEl) return;
   $('autoPanel').hidden = !autorunRunning();
@@ -2294,10 +2366,17 @@ document.addEventListener('click', async (event) => {
       headers: spec.body !== undefined ? { 'content-type': 'application/json' } : undefined,
       body: spec.body !== undefined ? JSON.stringify(spec.body) : undefined,
     });
-    if (spec.path === '/device') deviceFormDirty = false;
     renderState(result);
+    if (spec.path === '/sensor-push') {
+      const body = spec.body || {};
+      if (body.gps && body.gps.enabled !== undefined) $('muteGps').checked = !body.gps.enabled;
+      const accOn = body.accelerometer && body.accelerometer.enabled;
+      const gyroOn = body.gyroscope && body.gyroscope.enabled;
+      if (accOn !== undefined || gyroOn !== undefined) $('muteSensors').checked = !(accOn || gyroOn);
+    }
     if (spec.path === '/device') savePhonePart('device', result.device);
     else if (spec.path === '/location') savePhonePart('location', result.location);
+    else if (spec.path === '/sensor-push') savePhonePart('sensorPush', result.sensorPush);
     notice(spec.done, 'ok');
     if (spec.step !== undefined) showStep(spec.step);
     else if (btn.dataset.gotoStep !== undefined) showStep(Number(btn.dataset.gotoStep));
@@ -2453,7 +2532,6 @@ document.addEventListener('input', (event) => {
   }
   if (target.id === 'deviceUaInput') {
     fillUaFields(parseWechatUa(target.value), deviceFieldId);
-    deviceFormDirty = true;
     updateDeviceUaPreview();
     return;
   }
@@ -2462,7 +2540,6 @@ document.addEventListener('input', (event) => {
     return;
   }
   if (UA_FIELDS.some(([key]) => target.id === deviceFieldId(key))) {
-    deviceFormDirty = true;
     updateDeviceUaPreview();
   }
 });
@@ -2485,6 +2562,12 @@ document.addEventListener('change', async (event) => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
+      if (target.id === 'muteGps') $('sensorPushGpsEnabled').checked = enabled;
+      else {
+        $('sensorPushAccEnabled').checked = enabled;
+        $('sensorPushGyroEnabled').checked = enabled;
+      }
+      savePhonePart('sensorPush', result.sensorPush);
       renderState(result);
       notice('传感器推送开关已更新', 'ok');
     } catch (e) {
@@ -2497,7 +2580,7 @@ $('autoRefresh').addEventListener('change', () => {
   if ($('autoRefresh').checked) load(true);
 });
 
-$('refreshBtn').addEventListener('click', () => load(true));
+$('refreshBtn').addEventListener('click', () => load(true, true));
 
 $('mapToolbar').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-map-tool]');
@@ -2685,7 +2768,7 @@ async function init() {
   } catch (e) {}
   showTab('home');
   showStep(0);
-  await load(true);
+  await load(true, true);
   setInterval(() => load(), 1000);
 }
 

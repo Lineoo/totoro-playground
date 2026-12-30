@@ -562,7 +562,7 @@ button.mini { padding: 2px 7px; font-size: 11px; line-height: 1.4; border-radius
   font-size: 12px;
 }
 
-.run-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.run-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .metric {
   padding: 8px 10px;
   border: 1px solid var(--line);

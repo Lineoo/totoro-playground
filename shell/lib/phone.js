@@ -609,6 +609,7 @@ class Phone {
         routeReady: !!page._lineLoadDone,
         routeCount: Array.isArray(d.columnsLine) ? d.columnsLine.length : 0,
         task: task.name || task.taskName || task.paperName || null,
+        mileage: task.mileage,
         finished,
         stopping,
       };
