@@ -440,8 +440,6 @@ class AutoRun {
     this.session = null;
     this.timer = null;
     this.lastAt = 0;
-    this.gpsAt = 0;
-    this.sensorAt = 0;
     this.pathAt = 0;
     this.path = [];
     this.message = '';
@@ -528,8 +526,6 @@ class AutoRun {
     this.message = '';
     this.path = [[session.latitude, session.longitude]];
     this.lastAt = now;
-    this.gpsAt = now;
-    this.sensorAt = now;
     this.pathAt = now;
     this.timer = setInterval(() => this.tick(), STOP_TICK);
     if (this.timer.unref) this.timer.unref();
@@ -577,23 +573,17 @@ class AutoRun {
       return;
     }
 
-    if (now - this.gpsAt >= 1000) {
-      this.gpsAt = now;
-      phone.runtime.state.location = {
-        latitude: sample.latitude,
-        longitude: sample.longitude,
-        accuracy: 5 + Math.random() * 5,
-        speed: clamp(sample.speed, 0, 11),
-        altitude: sample.altitude,
-      };
-    }
-    if (now - this.sensorAt >= 100) {
-      this.sensorAt = now;
-      phone.accelerometer = clone(sample.accelerometer);
-      phone.gyroscope = clone(sample.gyroscope);
-      phone.sensorBase.accelerometer = clone(sample.accelerometer);
-      phone.sensorBase.gyroscope = clone(sample.gyroscope);
-    }
+    phone.runtime.state.location = {
+      latitude: sample.latitude,
+      longitude: sample.longitude,
+      accuracy: 5 + Math.random() * 5,
+      speed: clamp(sample.speed, 0, 11),
+      altitude: sample.altitude,
+    };
+    phone.accelerometer = clone(sample.accelerometer);
+    phone.gyroscope = clone(sample.gyroscope);
+    phone.sensorBase.accelerometer = clone(sample.accelerometer);
+    phone.sensorBase.gyroscope = clone(sample.gyroscope);
     if (now - this.pathAt >= 1000) {
       this.pathAt = now;
       const last = this.path[this.path.length - 1];

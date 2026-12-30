@@ -687,7 +687,25 @@ function syncFormsFromState(state) {
   if (muteSensors && (accPush.enabled !== undefined || gyroPush.enabled !== undefined)) {
     muteSensors.checked = !(accPush.enabled || gyroPush.enabled);
   }
+  updateSensorPushRateWarn();
   syncAutoConfig(true);
+}
+
+function updateSensorPushRateWarn() {
+  const el = $('sensorPushRateWarn');
+  if (!el) return;
+  const low = [];
+  if ($('sensorPushEnabled').checked) {
+    for (const [label, prefix] of [['加速度计', 'Acc'], ['陀螺仪', 'Gyro']]) {
+      if (!$('sensorPush' + prefix + 'Enabled').checked) continue;
+      const mean = num('sensorPush' + prefix + 'ClockMean');
+      if (!(mean > 0)) continue;
+      const hz = 1000 / mean;
+      if (hz < 3) low.push(`${label} ${Number(hz.toFixed(2))} Hz`);
+    }
+  }
+  el.hidden = low.length === 0;
+  el.textContent = low.length ? `运动传感器推送频率低于 3 Hz（${low.join('，')}），小程序可能将采样判定为受限，建议调高。` : '';
 }
 
 function renderState(state, applyForms) {
@@ -1702,8 +1720,8 @@ function advanceGaitHeading(heading, dt) {
 
 function joystickVector() {
   const r = Math.hypot(joy.x, joy.y);
-  if (r > 1) return { x: joy.x / r, y: joy.y / r, r: 1 };
-  return { x: joy.x, y: joy.y, r };
+  if (!r) return { x: 0, y: 0, r: 0 };
+  return { x: joy.x / r, y: joy.y / r, r: Math.min(1, r) };
 }
 
 function updateJoystickInfo() {
@@ -2593,6 +2611,11 @@ $('autoToggleBtn').addEventListener('click', async () => {
 for (const id of ['autoPaceMin', 'autoPaceSec', 'autoJitter', 'autoStopEvery', 'autoStopDuration', 'autoOffsetRange']) $(id).addEventListener('input', applyAutoSettings);
 for (const id of ['autoExternalForce', 'autoInternalForce']) $(id).addEventListener('input', applyAutoForces);
 $('autoLoop').addEventListener('change', applyAutoSettings);
+for (const id of ['sensorPushEnabled', 'sensorPushAccEnabled', 'sensorPushGyroEnabled', 'sensorPushAccClockMean', 'sensorPushGyroClockMean']) {
+  $(id).addEventListener('input', updateSensorPushRateWarn);
+  $(id).addEventListener('change', updateSensorPushRateWarn);
+}
+updateSensorPushRateWarn();
 
 document.addEventListener('input', (event) => {
   const target = event.target;

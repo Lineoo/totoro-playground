@@ -752,7 +752,6 @@ function createWx(options) {
   function emitLocation(loc) {
     const handlers = locationHandlers.slice();
     if (handlers.length === 0) return false;
-    record('gps', '收到 GPS 位置', `${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}`);
     for (const cb of handlers) {
       try { cb(loc); } catch (e) { logger.error && logger.error('[location handler]', e); }
     }
@@ -761,12 +760,10 @@ function createWx(options) {
 
   function emitAccelerometer(data) {
     if (accelHandlers.length === 0) return;
-    record('sensor', '收到加速度', `x=${data.x} y=${data.y} z=${data.z}`);
     for (const cb of accelHandlers.slice()) cb(data);
   }
   function emitGyroscope(data) {
     if (gyroHandlers.length === 0) return;
-    record('sensor', '收到陀螺仪', `x=${data.x} y=${data.y} z=${data.z}`);
     for (const cb of gyroHandlers.slice()) cb(data);
   }
   function setCamera(photo) { state.camera = photo && photo.base64 ? { base64: String(photo.base64) } : null; }
